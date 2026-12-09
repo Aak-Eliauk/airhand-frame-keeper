@@ -15,7 +15,7 @@ if errorlevel 1 exit /b 2
 if /i "%~1"=="test" goto tests
 rc /nologo /i .. /fo keeper.res ..\keeper.rc
 if errorlevel 1 exit /b 2
-cl /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W4 /external:anglebrackets /external:W0 /DUNICODE /D_UNICODE /DNOMINMAX /D_WIN32_WINNT=0x0A00 /FeAirHandFrameKeeper.exe ..\main.cpp ..\render.cpp ..\session.cpp ..\measure.cpp ..\lifecycle.cpp ..\traffic.cpp ..\update.cpp ..\update_ui.cpp /link keeper.res /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /Brepro user32.lib gdi32.lib shell32.lib comdlg32.lib advapi32.lib bcrypt.lib winhttp.lib windowsapp.lib dxgi.lib d3d11.lib delayimp.lib /DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll
+cl /nologo /O2 /MT /EHsc /std:c++20 /utf-8 /W4 /external:anglebrackets /external:W0 /DUNICODE /D_UNICODE /DNOMINMAX /D_WIN32_WINNT=0x0A00 /FeAirHandFrameKeeper.exe ..\main.cpp ..\panel.cpp ..\render.cpp ..\session.cpp ..\measure.cpp ..\lifecycle.cpp ..\traffic.cpp ..\update.cpp ..\update_ui.cpp /link keeper.res /MANIFEST:EMBED /SUBSYSTEM:WINDOWS /OPT:REF /OPT:ICF /DYNAMICBASE /NXCOMPAT /HIGHENTROPYVA /Brepro user32.lib gdi32.lib shell32.lib comdlg32.lib advapi32.lib bcrypt.lib winhttp.lib windowsapp.lib dxgi.lib d3d11.lib delayimp.lib /DELAYLOAD:dxgi.dll /DELAYLOAD:d3d11.dll
 set "result=%errorlevel%"
 popd
 if not "%result%"=="0" exit /b %result%

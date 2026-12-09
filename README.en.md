@@ -1,18 +1,18 @@
 # AirHand Frame Keeper
 
-A small Windows tray app for the **AirHand host**. A changing pixel in the upper-left corner of the captured monitor keeps Desktop Duplication producing frames while typing on an otherwise static desktop. The default is **one physical pixel at 15 updates per second**. This independent community project addresses the symptoms described in [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80).
+A lightweight Windows app for the **AirHand host**. A changing pixel in the upper-left corner of the captured monitor keeps Desktop Duplication producing frames while typing on an otherwise static desktop. The default is **one physical pixel at 15 updates per second**. This independent community project addresses the symptoms described in [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80).
 
 [Download for Windows x64](https://github.com/Aak-Eliauk/airhand-frame-keeper/releases/latest) · [简体中文](README.md)
 
 ## Install and use
 
 1. Run the `windows-x64-setup.exe` release asset on the host. The installer supports English and Simplified Chinese. Choose a writable folder on the **Choose Install Location** page. The default is `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`. Upgrades use the registered folder. Rerun setup and select a different folder to move the program, preferences and shortcuts while preserving your sign-in setting.
-2. Leave **Start in the tray when I sign in to Windows** selected. The app enters standby in your interactive desktop after sign-in. Look for a small monitor icon in the notification area, including hidden icons.
-3. Connect to the host with AirHand. The tray shows the application version and current drawing rate. Automatic mode goes idle when the last desktop controller disconnects. Session detection has been verified with the AirHand 0.4.3 Windows service installation.
+2. Select **Create a desktop shortcut** and **Start in the tray when I sign in to Windows** as desired. A fresh installation offers the desktop shortcut by default. Upgrades preserve your choice.
+3. Open the app from the desktop shortcut, Start menu or tray icon. The **概览** (Overview) page shows media path, effective frame rate and actual submissions. Sign-in startup stays in the tray. Automatic mode goes idle when the last desktop controller disconnects. Session detection has been verified with the AirHand 0.4.3 Windows service installation.
 
-Right-click the icon for the tray menu (Simplified Chinese). **随桌面会话自动启停** enables session detection, **手动持续启用** enables the marker manually and **暂停** pauses it. **显示器** selects the captured monitor. It follows the primary monitor by default. **像素大小** selects 1, 4, 8 or 16 physical pixels per side. **目标帧率** selects 15 (default), 30, 60 or 120 FPS. Try 1×1 at 15 first and compare the first keystroke after a pause with the marker on and off.
+Open **设置** (Settings) to change the mode, captured monitor, pixel size or target rate. Choose automatic, continuous or paused operation, 1, 4, 8 or 16 pixels per side and 15 (default), 30, 60 or 120 FPS. Closing the window keeps the selected mode running. Right-click the tray icon to open the window, pause or resume, or quit.
 
-**测量此屏幕的像素变化** measures for six seconds. Reopen the menu to see successful submissions and the observed DXGI pixel-change rate. The latter counts changes in one corner pixel. A 60 Hz display generally shows at most about 60 changes per second. Remote presentation and keystroke latency must be judged at the controller. Continuous capture can increase encoder use and network traffic.
+**测量像素变化** on Overview samples for six seconds. The result next to the button shows successful submissions and the observed DXGI pixel-change rate. The latter counts changes in one corner pixel. A 60 Hz display generally shows at most about 60 changes per second. Remote presentation and keystroke latency must be judged at the controller. Continuous capture can increase encoder use and network traffic.
 
 The small gray marker is click-through and does not activate on update. Settings are saved beside the executable in `AirHandFrameKeeper.ini`. Select the correct monitor after switching screens in AirHand.
 
@@ -20,9 +20,9 @@ To conserve shared bandwidth, Frame Keeper warns and automatically limits painti
 
 ## Upgrade or remove
 
-Select **检查 GitHub 更新…** to check the latest stable GitHub Release on demand. Metadata, checksum and package requests try HTTPS directly and fall back to the current user's Windows proxy settings (static proxy or PAC). Downloads are bounded in size and verified against the release SHA-256 manifest. Only GitHub and its release asset hosts are accepted over HTTPS. After confirmation the installed copy upgrades in place, preserving preferences. The portable copy offers to save the verified file to a new location. Releases currently ship without an Authenticode signature. Manual upgrades and older versions are also available from Releases.
+Choose **设置 → 检查 GitHub 更新** to check the latest stable GitHub Release on demand. Metadata, checksum and package requests try HTTPS directly and fall back to the current user's Windows proxy settings (static proxy or PAC). Downloads are bounded in size and verified against the release SHA-256 manifest. Only GitHub and its release asset hosts are accepted over HTTPS. After confirmation the installed copy upgrades in place, preserving preferences. The portable copy offers to save the verified file to a new location. Releases currently ship without an Authenticode signature. Manual upgrades and older versions are also available from Releases.
 
-Use **登录 Windows 时启动** in the installed tray menu to toggle startup. To uninstall, choose **AirHand Frame Keeper → Uninstall** under **Settings → Apps → Installed apps** (Apps & features on Windows 10). This removes the installed program, INI, downloaded update cache, upgrade staging, license, uninstaller, startup and approval values, uninstall registration and Start menu shortcut, then removes the empty install directory. Files you added and installers you saved separately remain under your control.
+Use **登录 Windows 时启动** on the Settings page of an installed copy to toggle startup. To uninstall, choose **AirHand Frame Keeper → Uninstall** under **Settings → Apps → Installed apps** (Apps & features on Windows 10). This removes the installed program, INI, downloaded update cache, upgrade staging, license, uninstaller, startup and approval values, uninstall registration, Start menu shortcut and the installer's desktop shortcut, then removes the empty install directory. Files you added and installers you saved separately remain under your control.
 
 The standalone `AirHandFrameKeeper.exe` asset also runs directly as a portable app. Exit it from its tray menu to remove the executable and its adjacent INI. The installer can take over a running portable copy using its original filename and import its pixel preferences on first install.
 
@@ -30,6 +30,6 @@ The standalone `AirHandFrameKeeper.exe` asset also runs directly as a portable a
 
 Use Visual Studio 2022 with Desktop development with C++ and a Windows SDK with C++/WinRT. From the repository root, run `build.cmd` for the x64 portable executable or `build.cmd setup` for the installer as well. The latter requires Unicode NSIS 3. If necessary, set `MAKENSIS` to the compiler's full path. Output files are in `build`. Verify release assets against `SHA256SUMS.txt`.
 
-For unattended use the installer supports `/S`, `/NOLAUNCH` and `/NOSTARTUP`. To choose a directory, pass `/D=D:\Apps\AirHand Frame Keeper` last, without quotes even when the path contains spaces. The uninstaller supports `/S`. Diagnostic command examples are in the [Chinese README](README.md#命令行). Source is available under the [MIT License](LICENSE).
+For unattended use the installer supports `/S`, `/NOLAUNCH`, `/NOSTARTUP`, `/DESKTOP` and `/NODESKTOP`. The last two opt in or out of the desktop shortcut. To choose a directory, pass `/D=D:\Apps\AirHand Frame Keeper` last, without quotes even when the path contains spaces. The uninstaller supports `/S`. Diagnostic command examples are in the [Chinese README](README.md#命令行). Source is available under the [MIT License](LICENSE).
 
 Run `build.cmd test` for the offline route, policy and update-integrity regressions, or additionally run `build\KeeperRegression.exe --network` against the live public release. The installed executable supports `--startup on`, `--startup off` and `--startup status` (exit 0 when enabled, 1 when disabled).

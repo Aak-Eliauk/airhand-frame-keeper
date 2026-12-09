@@ -11,7 +11,7 @@ AllowSkipFiles off
 !include "WinVer.nsh"
 
 !define PRODUCT "AirHand Frame Keeper"
-!define VERSION "0.2.2"
+!define VERSION "0.3.0"
 !define APP "AirHandFrameKeeper.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirHandFrameKeeper"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -21,7 +21,7 @@ Name "${PRODUCT} ${VERSION}"
 OutFile "..\build\AirHandFrameKeeper-${VERSION}-windows-x64-setup.exe"
 ; An empty default lets .onInit distinguish an explicit /D= from an ordinary upgrade.
 InstallDir ""
-VIProductVersion "0.2.2.0"
+VIProductVersion "0.3.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
@@ -39,8 +39,14 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 AirHand Frame Ke
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "SimpChinese"
-LangString AppTitle ${LANG_ENGLISH} "Frame Keeper tray application"
-LangString AppTitle ${LANG_SIMPCHINESE} "Frame Keeper 托盘程序"
+LangString AppTitle ${LANG_ENGLISH} "Frame Keeper application"
+LangString AppTitle ${LANG_SIMPCHINESE} "Frame Keeper 应用程序"
+LangString DesktopTitle ${LANG_ENGLISH} "Create a desktop shortcut"
+LangString DesktopTitle ${LANG_SIMPCHINESE} "创建桌面快捷方式"
+LangString DesktopConflict ${LANG_ENGLISH} "A different desktop item has the same name. Rename it or clear the desktop shortcut option."
+LangString DesktopConflict ${LANG_SIMPCHINESE} "桌面已有其他同名文件。请重命名该文件，或取消勾选桌面快捷方式。"
+LangString DesktopFailure ${LANG_ENGLISH} "Unable to update the Frame Keeper desktop shortcut."
+LangString DesktopFailure ${LANG_SIMPCHINESE} "无法更新 Frame Keeper 的桌面快捷方式。"
 LangString LoginTitle ${LANG_ENGLISH} "Start in the tray when I sign in to Windows"
 LangString LoginTitle ${LANG_SIMPCHINESE} "登录 Windows 时在系统托盘待命"
 LangString NeedOS ${LANG_ENGLISH} "This release requires 64-bit Windows 10 or 11."
@@ -59,6 +65,7 @@ LangString MoveFailed ${LANG_ENGLISH} "Setup could not finish moving Frame Keepe
 LangString MoveFailed ${LANG_SIMPCHINESE} "未能完成 Frame Keeper 的目录迁移。请关闭占用其文件的程序后重新运行安装包。"
 LangString WrongUninstaller ${LANG_ENGLISH} "Open the uninstaller in the registered installation folder or use Windows Installed apps."
 LangString WrongUninstaller ${LANG_SIMPCHINESE} "请从当前安装目录或 Windows 的“已安装的应用”运行卸载程序。"
+!include "desktop.nsh"
 !include "paths.nsh"
 
 !macro setupContext
@@ -76,6 +83,7 @@ LangString WrongUninstaller ${LANG_SIMPCHINESE} "请从当前安装目录或 Win
 
 Section "$(AppTitle)" AppFiles
   SectionIn RO
+  Call CheckDesktopChoice
   Call CheckDestination
   ${If} $PathProblem != ""
     MessageBox MB_OK|MB_ICONEXCLAMATION "$PathProblem" /SD IDOK
@@ -159,10 +167,26 @@ Section "$(LoginTitle)" Login
   Abort
 SectionEnd
 
+Section "$(DesktopTitle)" Desktop
+  ; The finish section applies both the checked and unchecked choices.
+SectionEnd
+
 Section -Finish
   ${IfNot} ${SectionIsSelected} ${Login}
     DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
     DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
+  ${EndIf}
+  StrCpy $DesktopDir "$INSTDIR"
+  StrCpy $DesktopPeer "$OldDir"
+  StrCpy $DesktopWanted 0
+  ${If} ${SectionIsSelected} ${Desktop}
+    StrCpy $DesktopWanted 1
+  ${EndIf}
+  Call SyncDesktop
+  ${If} $DesktopProblem != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$DesktopProblem" /SD IDOK
+    SetErrorLevel 4
+    Abort
   ${EndIf}
   ClearErrors
   WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
@@ -177,7 +201,11 @@ Section -Finish
   ClearErrors
   ${GetOptions} $0 "/NOLAUNCH" $1
   ${If} ${Errors}
-    Exec '"$INSTDIR\${APP}" --adopt'
+    ${If} ${Silent}
+      Exec '"$INSTDIR\${APP}" --adopt'
+    ${Else}
+      Exec '"$INSTDIR\${APP}" --adopt-show'
+    ${EndIf}
   ${EndIf}
   ${If} $PathProblem != ""
     MessageBox MB_OK|MB_ICONEXCLAMATION "$PathProblem" /SD IDOK
@@ -185,6 +213,19 @@ Section -Finish
     Abort
   ${EndIf}
 SectionEnd
+
+Function CheckDesktopChoice
+  ${If} ${SectionIsSelected} ${Desktop}
+    Call ReadDesktop
+    ${If} $DesktopTarget != ""
+    ${AndIf} $DesktopTarget != "$OldDir\${APP}"
+    ${AndIf} $DesktopTarget != "$INSTDIR\${APP}"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(DesktopConflict)" /SD IDOK
+      SetErrorLevel 4
+      Abort
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
 
 Function .onInit
   ${IfNot} ${RunningX64}
@@ -230,11 +271,30 @@ Function .onInit
   ${If} ${SectionIsSelected} ${Login}
     StrCpy $PreviousLogin 1
   ${EndIf}
+  Call ReadDesktop
+  StrCpy $PreviousDesktop 0
+  ${If} $OldDir != ""
+  ${AndIf} $DesktopTarget == "$OldDir\${APP}"
+    StrCpy $PreviousDesktop 1
+  ${ElseIf} $OldDir != ""
+  ${OrIf} $DesktopTarget != ""
+    !insertmacro UnselectSection ${Desktop}
+  ${EndIf}
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/NOSTARTUP" $1
   ${IfNot} ${Errors}
     !insertmacro UnselectSection ${Login}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/DESKTOP" $1
+  ${IfNot} ${Errors}
+    !insertmacro SelectSection ${Desktop}
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $0 "/NODESKTOP" $1
+  ${IfNot} ${Errors}
+    !insertmacro UnselectSection ${Desktop}
   ${EndIf}
 FunctionEnd
 
@@ -280,6 +340,12 @@ Section "Uninstall"
   SetErrorLevel 4
   Abort
 remove:
+  StrCpy $DesktopDir "$INSTDIR"
+  StrCpy $DesktopPeer "$INSTDIR"
+  StrCpy $DesktopWanted 0
+  Call un.SyncDesktop
+  StrCmp $DesktopProblem "" +2
+    Goto cleanupFailed
   DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
   DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
   Delete "$SMPROGRAMS\${PRODUCT}.lnk"
