@@ -1,22 +1,6 @@
 #include "keeper.h"
 #include <aclapi.h>
-#include <winrt/Windows.Foundation.Collections.h>
-#include <winrt/Windows.Data.Json.h>
-
-int desktopCount(const std::string& json) {
-    using namespace winrt::Windows::Data::Json;
-    try {
-        auto controllers = JsonObject::Parse(winrt::to_hstring(json))
-            .GetNamedObject(L"host").GetNamedArray(L"controllers");
-        int count = 0;
-        for (const auto& controller : controllers) {
-            if (!controller.GetObject().GetNamedBoolean(L"terminal")) ++count;
-        }
-        return count;
-    } catch (const winrt::hresult_error&) {
-        return -1;
-    }
-}
+#include <memory>
 
 namespace {
 bool officialOwner(HANDLE pipe) {
@@ -31,10 +15,58 @@ bool officialOwner(HANDLE pipe) {
     return trusted;
 }
 
-void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(int)>& publish) {
+// AirHand's agent writes its selector decisions with OutputDebugStringW. The
+// per-logon DBWIN transport carries ANSI bytes. Never claim an existing reader's
+// objects. Check the producing PID before looking at any message bytes.
+struct RouteReader {
+    winrt::handle mapping, available, data;
+    const char* view{};
+    ~RouteReader() { if (view) UnmapViewOfFile(view); }
+    bool start() {
+        mapping.attach(CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 4096,
+                                           L"Local\\DBWIN_BUFFER"));
+        if (!mapping || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        available.attach(CreateEventW(nullptr, FALSE, FALSE, L"Local\\DBWIN_BUFFER_READY"));
+        if (!available || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        data.attach(CreateEventW(nullptr, FALSE, FALSE, L"Local\\DBWIN_DATA_READY"));
+        if (!data || GetLastError() == ERROR_ALREADY_EXISTS) return false;
+        view = static_cast<const char*>(MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, 4096));
+        return view && SetEvent(available.get());
+    }
+    bool consume(DWORD hostPid, SessionSnapshot& snapshot) {
+        DWORD pid{};
+        memcpy(&pid, view, sizeof pid);
+        std::optional<std::pair<uint64_t, MediaPath>> event;
+        if (pid == hostPid) {
+            const auto msg = view + sizeof pid;
+            size_t n = strnlen_s(msg, 4096 - sizeof pid);
+            if (n < 4096 - sizeof pid) event = routeEvent({msg, n});
+        }
+        SetEvent(available.get());
+        if (event) {
+            if (auto i = snapshot.paths.find(event->first); i != snapshot.paths.end() && i->second != event->second) {
+                i->second = event->second;
+                return true;
+            }
+        }
+        return false;
+    }
+};
+
+void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(const HostView&)>& publish) {
     winrt::handle ready{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (!ready) return;
-    const HANDLE waits[]{stop, ready.get()};
+    ULONG pid{};
+    GetNamedPipeServerProcessId(pipe, &pid);
+    SessionSnapshot snapshot;
+    std::unique_ptr<RouteReader> reader;
+    auto tryObserve = [&] {
+        if (pid && !reader && snapshot.valid && !snapshot.paths.empty()) {
+            auto candidate = std::make_unique<RouteReader>();
+            if (candidate->start()) reader = std::move(candidate);
+        }
+        publish(summarize(snapshot, reader != nullptr));
+    };
     constexpr size_t maxLine = 256 * 1024;
     std::string pending;
     char block[4096];
@@ -45,10 +77,19 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(int)>& publi
         DWORD bytes{};
         if (!ReadFile(pipe, block, sizeof block, &bytes, &op)) {
             if (GetLastError() != ERROR_IO_PENDING) break;
-            if (WaitForMultipleObjects(2, waits, FALSE, INFINITE) != WAIT_OBJECT_0 + 1) {
-                CancelIoEx(pipe, &op);
-                GetOverlappedResult(pipe, &op, &bytes, TRUE);
-                break;
+            for (;;) {
+                const HANDLE waits[]{stop, ready.get(), reader ? reader->data.get() : nullptr};
+                const DWORD retry = !reader && pid && !snapshot.paths.empty() ? 5000 : INFINITE;
+                auto signaled = WaitForMultipleObjects(reader ? 3 : 2, waits, FALSE, retry);
+                if (signaled == WAIT_OBJECT_0 + 1) break;
+                if (signaled == WAIT_OBJECT_0 + 2) {
+                    if (reader->consume(pid, snapshot)) publish(summarize(snapshot, true));
+                } else if (signaled == WAIT_TIMEOUT) tryObserve();
+                else {
+                    CancelIoEx(pipe, &op);
+                    GetOverlappedResult(pipe, &op, &bytes, TRUE);
+                    return;
+                }
             }
             if (!GetOverlappedResult(pipe, &op, &bytes, FALSE)) break;
         }
@@ -59,7 +100,9 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(int)>& publi
             const auto end = pending.find('\n', consumed);
             if (end == std::string::npos) break;
             if (end - consumed > maxLine) return;
-            publish(desktopCount(pending.substr(consumed, end - consumed)));
+            mergeSnapshot(snapshot, parseSnapshot(pending.substr(consumed, end - consumed)));
+            if (!snapshot.valid || snapshot.paths.empty()) reader.reset();
+            tryObserve();
             consumed = end + 1;
         }
         pending.erase(0, consumed);
@@ -68,15 +111,15 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(int)>& publi
 }
 }
 
-void watchHost(HANDLE stop, const std::function<void(int)>& publish) {
+void watchHost(HANDLE stop, const std::function<void(const HostView&)>& publish) {
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
         DWORD session{};
         if (!ProcessIdToSessionId(GetCurrentProcessId(), &session)) return;
         const auto name = std::wstring(L"\\\\.\\pipe\\airhand-host-") + std::to_wstring(session);
-        int last = -2;
-        auto changed = [&](int count) {
-            if (count != last) { last = count; publish(count); }
+        std::optional<HostView> last;
+        auto changed = [&](const HostView& view) {
+            if (!last || *last != view) { last = view; publish(view); }
         };
         DWORD retry = 1000;
         while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
@@ -90,12 +133,12 @@ void watchHost(HANDLE stop, const std::function<void(int)>& publish) {
                     readUpdates(pipe.get(), stop, changed);
                 }
             }
-            changed(-1);
+            changed({});
             if (WaitForSingleObject(stop, retry) != WAIT_TIMEOUT) break;
             retry = (std::min)(retry * 2, 8000UL);
         }
         winrt::uninit_apartment();
     } catch (const winrt::hresult_error&) {
-        publish(-1);
+        publish({});
     }
 }

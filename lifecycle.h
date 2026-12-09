@@ -8,3 +8,7 @@ bool installedHere();
 int prepareUpgrade();
 int closeInstalledKeeper();
 int adoptPortableKeeper();
+bool loginStartup();
+bool setLoginStartup(bool enable);
+std::filesystem::path updateCache();
+bool cleanUpdateCache();

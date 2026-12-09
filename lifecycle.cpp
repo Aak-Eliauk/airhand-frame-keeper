@@ -6,6 +6,9 @@ namespace fs = std::filesystem;
 namespace {
 constexpr auto fileName = L"AirHandFrameKeeper.exe";
 constexpr auto arp = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\AirHandFrameKeeper";
+constexpr auto runKey = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr auto approved = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
+constexpr auto startupName = L"AirHandFrameKeeper";
 
 bool sameFile(const fs::path& a, const fs::path& b) {
     std::error_code err;
@@ -52,7 +55,7 @@ int closeKeeper(const fs::path& target, Closing mode) {
     DWORD still{};
     if (!GetWindowThreadProcessId(tray, &still) || still != pid) return 6;
     if (!PostMessageW(tray, WM_CLOSE, 0, 0) ||
-        WaitForSingleObject(process.get(), 10000) != WAIT_OBJECT_0) return 6;
+        WaitForSingleObject(process.get(), 30000) != WAIT_OBJECT_0) return 6;
     if (mode == Closing::Adopt && !same) importPixelPreferences(running, target);
     return 10;
 }
@@ -81,4 +84,40 @@ int closeInstalledKeeper() {
 int adoptPortableKeeper() {
     int r = closeKeeper(keeperExecutable(), Closing::Adopt);
     return r == 10 ? 0 : r;
+}
+
+bool loginStartup() {
+    wchar_t value[32768]{};
+    DWORD bytes = sizeof value;
+    if (RegGetValueW(HKEY_CURRENT_USER, runKey, startupName, RRF_RT_REG_SZ | RRF_SUBKEY_WOW6464KEY,
+                     nullptr, value, &bytes) != ERROR_SUCCESS) return false;
+    const auto command = L"\"" + keeperExecutable().wstring() + L"\" --background";
+    if (_wcsicmp(value, command.c_str()) != 0) return false;
+    BYTE state[32]{};
+    bytes = sizeof state;
+    const auto r = RegGetValueW(HKEY_CURRENT_USER, approved, startupName,
+        RRF_RT_REG_BINARY | RRF_SUBKEY_WOW6464KEY, nullptr, state, &bytes);
+    return r == ERROR_FILE_NOT_FOUND || (r == ERROR_SUCCESS && bytes && !(state[0] & 1));
+}
+bool setLoginStartup(bool enable) {
+    if (!installedHere()) return false;
+    HKEY run{};
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, runKey, 0, nullptr, 0, KEY_SET_VALUE | KEY_WOW64_64KEY,
+                        nullptr, &run, nullptr) != ERROR_SUCCESS) return false;
+    auto command = L"\"" + keeperExecutable().wstring() + L"\" --background";
+    auto r = enable ? RegSetValueExW(run, startupName, 0, REG_SZ,
+        reinterpret_cast<const BYTE*>(command.c_str()), static_cast<DWORD>((command.size()+1)*sizeof(wchar_t)))
+        : RegDeleteValueW(run, startupName);
+    RegCloseKey(run);
+    if (r != ERROR_SUCCESS && r != ERROR_FILE_NOT_FOUND) return false;
+    // Reset only our own Task Manager override when the user explicitly changes it.
+    r = RegDeleteKeyValueW(HKEY_CURRENT_USER, approved, startupName);
+    return (r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND) && loginStartup() == enable;
+}
+fs::path updateCache() {
+    return keeperExecutable().parent_path() / L"AirHandFrameKeeper.update.exe";
+}
+bool cleanUpdateCache() {
+    if (!installedHere()) return true;
+    return DeleteFileW(updateCache().c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
 }

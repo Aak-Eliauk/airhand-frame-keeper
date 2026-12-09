@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include "traffic.h"
 
 struct Display {
     HMONITOR monitor{};
@@ -25,8 +26,7 @@ int64_t ticks();
 int64_t frequency();
 
 // A negative count means the host status is unavailable or unrecognised.
-int desktopCount(const std::string& json);
-void watchHost(HANDLE stop, const std::function<void(int)>& publish);
+void watchHost(HANDLE stop, const std::function<void(const HostView&)>& publish);
 
 struct DrawPlan {
     bool active{};
