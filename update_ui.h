@@ -7,7 +7,7 @@ class UpdateUI {
 public:
     ~UpdateUI();
     void check(HWND window);
-    void complete(HWND window);
+    void complete(HWND receiver, HWND window);
     bool busy() const { return working; }
     static constexpr UINT message = WM_APP + 8;
 private:

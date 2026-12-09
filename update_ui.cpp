@@ -68,7 +68,7 @@ void UpdateUI::check(HWND window) {
         PostMessageW(window, message, 0, 0);
     });
 }
-void UpdateUI::complete(HWND window) {
+void UpdateUI::complete(HWND receiver, HWND window) {
     if (!worker.joinable()) return;
     worker.join();
     if (gettingPackage) {
@@ -102,10 +102,10 @@ void UpdateUI::complete(HWND window) {
             (portable ? L"。下载经校验的便携版并选择保存位置？" : L"。下载、校验并安装？Frame Keeper 会短暂退出并恢复，保留当前设置。");
         if (MessageBoxW(window, text.c_str(), caption, MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) == IDYES) {
             gettingPackage = true;
-            worker = std::thread([this, window] {
+            worker = std::thread([this, receiver] {
                 updates::Access via{};
                 package = updates::download(release->tag, portable, cancel, via);
-                PostMessageW(window, message, 0, 0);
+                PostMessageW(receiver, message, 0, 0);
             });
             return;
         }

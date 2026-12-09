@@ -86,6 +86,7 @@ Function BeginMove
   IfErrors cancelMove
   WriteINIStr "$OldDir\${MOVEFILE}" "move" "version" "$1"
   WriteINIStr "$OldDir\${MOVEFILE}" "move" "login" "$PreviousLogin"
+  WriteINIStr "$OldDir\${MOVEFILE}" "move" "desktop" "$PreviousDesktop"
   WriteINIStr "$OldDir\${MOVEFILE}" "move" "to" "$INSTDIR"
   IfErrors cancelMove
   WriteINIStr "$INSTDIR\${MOVEFILE}" "move" "from" "$OldDir"
@@ -159,6 +160,13 @@ Function ${prefix}RecoverMove
       IfErrors invalid
     ${Else}
       DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
+    ${EndIf}
+    ReadINIStr $DesktopWanted "$MoveFrom\${MOVEFILE}" "move" "desktop"
+    ${If} $DesktopWanted != ""
+      StrCpy $DesktopDir "$MoveFrom"
+      StrCpy $DesktopPeer "$MoveTo"
+      Call ${prefix}SyncDesktop
+      StrCmp $DesktopProblem "" 0 invalid
     ${EndIf}
   ${ElseIf} $ActiveDir == $MoveTo
     StrCpy $RetireDir $MoveFrom

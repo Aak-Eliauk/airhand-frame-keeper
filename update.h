@@ -5,7 +5,7 @@
 #include <string>
 
 namespace updates {
-inline constexpr wchar_t version[] = L"0.2.2";
+inline constexpr wchar_t version[] = L"0.3.0";
 inline constexpr wchar_t releases[] = L"https://github.com/Aak-Eliauk/airhand-frame-keeper/releases";
 enum class Access { Direct, WindowsProxy };
 using Version = std::array<unsigned, 3>;
