@@ -1,6 +1,5 @@
 #pragma once
 #define IDD_KEEPER 200
-#define IDC_BRAND 201
 #define IDC_VERSION 202
 #define IDC_OVERVIEW 203
 #define IDC_SETTINGS 204
@@ -14,6 +13,7 @@
 #define IDC_MEASURE 216
 #define IDC_RESULT 217
 #define IDC_SAVER 218
+#define IDC_MONITOR_TEXT 219
 #define IDC_MODE_LABEL 220
 #define IDC_MODE 221
 #define IDC_DISPLAY_LABEL 222
@@ -25,3 +25,14 @@
 #define IDC_STARTUP 228
 #define IDC_UPDATE 229
 #define IDC_FEEDBACK 230
+#define IDC_MODE_AUTO 240
+#define IDC_MODE_MANUAL 241
+#define IDC_MODE_PAUSED 242
+#define IDC_FPS_15 245
+#define IDC_FPS_30 246
+#define IDC_FPS_60 247
+#define IDC_FPS_120 248
+#define IDC_SIZE_ONE 250
+#define IDC_SIZE_FOUR 251
+#define IDC_SIZE_EIGHT 252
+#define IDC_SIZE_SIXTEEN 253

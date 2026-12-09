@@ -1,9 +1,14 @@
 #pragma once
 #include "keeper.h"
 #include "panel_ids.h"
+#include <commctrl.h>
 
 enum class Mode { Auto, Manual, Paused };
 inline constexpr int markerSizes[]{1, 4, 8, 16}, markerRates[]{defaultFps, 30, 60, 120};
+inline constexpr const wchar_t* modeNames[]{L"随会话自动启停", L"手动持续补帧", L"暂停"};
+struct DisplayChoice { std::wstring name, label; };
+std::vector<DisplayChoice> displayChoices(const std::vector<Display>& screens, const std::wstring& selected);
+void menuChoice(HMENU menu, UINT id, const std::wstring& label, bool checked);
 
 struct PanelView {
     Mode mode{};
@@ -36,21 +41,24 @@ private:
     Read read;
     Change change;
     const std::atomic<int>& rate;
-    HWND dialog{};
-    bool settings{}, active{}, availableSaver{}, highContrast{};
+    HWND dialog{}, hot{};
+    bool settings{}, active{}, availableSaver{}, highContrast{}, dark{};
+    COLORREF statusDot{};
     uint64_t group{};
-    std::vector<std::wstring> displayNames, displayLabels;
-    HFONT headingFont{}, mediumFont{}, metricFont{};
+    std::vector<DisplayChoice> displayOptions;
+    std::wstring selectedDisplay;
+    HFONT headingFont{}, mediumFont{}, metricFont{}, smallFont{};
+    ULONG_PTR graphicsToken{};
     static INT_PTR CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
+    static LRESULT CALLBACK buttonProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     INT_PTR handle(UINT, WPARAM, LPARAM);
     void selectPage(bool);
-    void selectControl(int);
+    void chooseDisplay();
     void refreshRate();
     void timer();
     void fonts();
     void clearFonts();
     void palette();
     void paint(HDC);
-    void navigation(const DRAWITEMSTRUCT&);
-    COLORREF background(bool rail) const;
+    void button(HWND, HDC);
 };
