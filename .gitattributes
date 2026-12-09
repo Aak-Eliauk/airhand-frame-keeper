@@ -1,0 +1,4 @@
+* text=auto
+*.cmd text eol=crlf
+*.nsi text eol=crlf
+*.ico binary
