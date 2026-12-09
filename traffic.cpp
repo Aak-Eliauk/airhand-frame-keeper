@@ -122,27 +122,40 @@ std::optional<std::pair<uint64_t, MediaPath>> routeEvent(std::string_view log) {
     return std::pair{id, path};
 }
 
-void mergeSnapshot(SessionSnapshot& current, SessionSnapshot next) {
-    if (current.valid && next.valid && current.identity == next.identity) {
+bool mergeSnapshot(SessionSnapshot& current, SessionSnapshot next) {
+    const bool sameServer = current.valid && next.valid && current.identity == next.identity;
+    bool sameGroup = sameServer && current.paths.size() == next.paths.size();
+    if (sameServer) {
         for (auto& [id, route] : next.paths) {
             if (auto old = current.paths.find(id); old != current.paths.end()) route = old->second;
+            else sameGroup = false;
         }
     }
     current = std::move(next);
+    return !sameGroup;
 }
-HostView summarize(const SessionSnapshot& snapshot, bool observing) {
+HostView summarize(const SessionSnapshot& snapshot, bool observing, uint64_t sessionGroup) {
     if (!snapshot.valid) return {};
-    HostView v{static_cast<int>(snapshot.paths.size()), 0, 0, snapshot.server, observing};
+    HostView v{static_cast<int>(snapshot.paths.size()), 0, 0, snapshot.server, observing,
+               snapshot.paths.empty() ? 0 : sessionGroup};
     if (observing) for (const auto& entry : snapshot.paths) {
         v.direct += entry.second == MediaPath::Direct;
         v.relay += entry.second == MediaPath::Relay;
     }
     return v;
 }
-Traffic trafficPolicy(const HostView& v, bool manual, bool paused) {
+Traffic trafficPolicy(const HostView& v, bool manual, bool paused, uint64_t restoredGroup) {
     if (paused || (!manual && v.desktops <= 0)) return Traffic::Idle;
     if (v.desktops == 0 || (v.desktops > 0 && v.direct == v.desktops)) return Traffic::Full;
-    if (v.relay > 0)
-        return v.server == Server::Other ? Traffic::LimitedRelay : Traffic::BlockedRelay;
+    if (v.relay > 0) {
+        if (v.server == Server::UpstreamDefault) return Traffic::PublicRelay;
+        if (restoredGroup && restoredGroup == v.sessionGroup) return Traffic::RestoredRelay;
+        return Traffic::LimitedRelay;
+    }
     return Traffic::LimitedUnknown;
+}
+MarkerSettings effectiveMarker(Traffic policy, int size, int fps) {
+    if (policy == Traffic::Idle) return {};
+    if (policy == Traffic::Full || policy == Traffic::RestoredRelay) return {size, fps};
+    return {1, (std::min)(fps, 15)};
 }
