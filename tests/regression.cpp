@@ -43,23 +43,40 @@ void routes() {
             !routeEvent("other: INFO airhand_link::direct::host: video and audio switch paths session_id=1 to=Direct"),
             "reject unrelated events and overflow");
     snapshot.paths[big] = MediaPath::Direct;
-    mergeSnapshot(snapshot, parseSnapshot(input));
+    require(!mergeSnapshot(snapshot, parseSnapshot(input)), "ordinary status update keeps session group");
     require(summarize(snapshot, true).direct == 1 && !summarize(snapshot, false).direct, "observer loss");
     auto changed = parseSnapshot(input); changed.identity = "new server";
-    mergeSnapshot(snapshot, changed);
+    require(mergeSnapshot(snapshot, changed), "server switch starts new group");
     require(summarize(snapshot,true).direct == 0, "server switch clears old routes");
     snapshot.paths[big] = MediaPath::Direct;
     changed.paths.erase(big); changed.paths.emplace(8, MediaPath::Unknown);
-    mergeSnapshot(snapshot, changed);
+    require(mergeSnapshot(snapshot, changed), "replacement at same count starts new group");
     require(summarize(snapshot,true).direct == 0, "controller replaced at same count");
     require(!parseSnapshot("{").valid, "malformed snapshot");
     require(trafficPolicy({}, false, false) == Traffic::Idle && trafficPolicy({}, true, false) == Traffic::LimitedUnknown, "missing status");
     require(trafficPolicy({0}, true, false) == Traffic::Full && trafficPolicy({0}, false, false) == Traffic::Idle, "local vs automatic standby");
     require(trafficPolicy({2,2,0,Server::UpstreamDefault}, false, false) == Traffic::Full, "direct via default signaling");
     require(trafficPolicy({2,1,0,Server::UpstreamDefault}, false, false) == Traffic::LimitedUnknown, "unresolved second controller");
-    require(trafficPolicy({2,1,1,Server::UpstreamDefault}, true, false) == Traffic::BlockedRelay, "public relay in manual mode");
-    require(trafficPolicy({1,0,1,Server::Unknown}, false, false) == Traffic::BlockedRelay, "unidentified relay");
-    require(trafficPolicy({1,0,1,Server::Other}, true, false) == Traffic::LimitedRelay, "other relay");
+    const HostView publicRelay{2,1,1,Server::UpstreamDefault,true,41};
+    const HostView otherRelay{1,0,1,Server::Other,true,41};
+    require(trafficPolicy(publicRelay, true, false, 41) == Traffic::PublicRelay, "public cap holds even with matching override");
+    require(trafficPolicy({1,0,1,Server::Unknown}, false, false) == Traffic::LimitedRelay, "unidentified relay defaults to reduced rate");
+    require(trafficPolicy(otherRelay, true, false) == Traffic::LimitedRelay, "other relay initially reduced");
+    require(trafficPolicy(otherRelay, false, false, 41) == Traffic::RestoredRelay, "restore for this connection");
+    require(trafficPolicy(otherRelay, false, false, 40) == Traffic::LimitedRelay, "old menu selection cannot restore a new group");
+    require(trafficPolicy(otherRelay, false, true, 41) == Traffic::Idle, "explicit pause while restored");
+    auto disconnected = parseSnapshot(R"({"host":{"controllers":[]}})");
+    require(mergeSnapshot(snapshot, disconnected) && summarize(snapshot, false, 41).sessionGroup == 0, "disconnect invalidates override");
+    require(mergeSnapshot(snapshot, parseSnapshot(input)) && summarize(snapshot, true, 42).sessionGroup == 42, "reconnect starts fresh");
+    for (auto limited : {Traffic::LimitedRelay, Traffic::PublicRelay, Traffic::LimitedUnknown}) {
+        const auto marker = effectiveMarker(limited, 16, 120);
+        require(marker.size == 1 && marker.fps == 15, "keep drawing at 15 FPS on relay");
+    }
+    for (auto unrestricted : {Traffic::Full, Traffic::RestoredRelay}) {
+        const auto marker = effectiveMarker(unrestricted, 8, 60);
+        require(marker.size == 8 && marker.fps == 60, "restore saved size and FPS together");
+    }
+    require(effectiveMarker(Traffic::Idle, 1, 60).fps == 0, "idle draw plan");
     require(trafficPolicy({1,1}, true, true) == Traffic::Idle, "explicit pause");
 }
 void updater() {

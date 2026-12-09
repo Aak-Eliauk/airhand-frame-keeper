@@ -53,7 +53,7 @@ struct RouteReader {
     }
 };
 
-void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(const HostView&)>& publish) {
+void readUpdates(HANDLE pipe, HANDLE stop, uint64_t& sessionGroup, const std::function<void(const HostView&)>& publish) {
     winrt::handle ready{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     if (!ready) return;
     ULONG pid{};
@@ -65,7 +65,7 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(const HostVi
             auto candidate = std::make_unique<RouteReader>();
             if (candidate->start()) reader = std::move(candidate);
         }
-        publish(summarize(snapshot, reader != nullptr));
+        publish(summarize(snapshot, reader != nullptr, sessionGroup));
     };
     constexpr size_t maxLine = 256 * 1024;
     std::string pending;
@@ -83,7 +83,7 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(const HostVi
                 auto signaled = WaitForMultipleObjects(reader ? 3 : 2, waits, FALSE, retry);
                 if (signaled == WAIT_OBJECT_0 + 1) break;
                 if (signaled == WAIT_OBJECT_0 + 2) {
-                    if (reader->consume(pid, snapshot)) publish(summarize(snapshot, true));
+                    if (reader->consume(pid, snapshot)) publish(summarize(snapshot, true, sessionGroup));
                 } else if (signaled == WAIT_TIMEOUT) tryObserve();
                 else {
                     CancelIoEx(pipe, &op);
@@ -100,7 +100,7 @@ void readUpdates(HANDLE pipe, HANDLE stop, const std::function<void(const HostVi
             const auto end = pending.find('\n', consumed);
             if (end == std::string::npos) break;
             if (end - consumed > maxLine) return;
-            mergeSnapshot(snapshot, parseSnapshot(pending.substr(consumed, end - consumed)));
+            if (mergeSnapshot(snapshot, parseSnapshot(pending.substr(consumed, end - consumed)))) ++sessionGroup;
             if (!snapshot.valid || snapshot.paths.empty()) reader.reset();
             tryObserve();
             consumed = end + 1;
@@ -122,6 +122,7 @@ void watchHost(HANDLE stop, const std::function<void(const HostView&)>& publish)
             if (!last || *last != view) { last = view; publish(view); }
         };
         DWORD retry = 1000;
+        uint64_t sessionGroup = 0; // Also advances on the first snapshot after a pipe reconnect.
         while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
             // The service pushes the initial snapshot and later changes. No command is sent.
             const HANDLE raw = CreateFileW(name.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
@@ -130,7 +131,7 @@ void watchHost(HANDLE stop, const std::function<void(const HostView&)>& publish)
                 winrt::handle pipe{raw};
                 if (officialOwner(pipe.get())) {
                     retry = 1000;
-                    readUpdates(pipe.get(), stop, changed);
+                    readUpdates(pipe.get(), stop, sessionGroup, changed);
                 }
             }
             changed({});

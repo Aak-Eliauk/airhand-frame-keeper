@@ -11,7 +11,7 @@ AllowSkipFiles off
 !include "WinVer.nsh"
 
 !define PRODUCT "AirHand Frame Keeper"
-!define VERSION "0.2.0"
+!define VERSION "0.2.1"
 !define APP "AirHandFrameKeeper.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirHandFrameKeeper"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -20,7 +20,7 @@ AllowSkipFiles off
 Name "${PRODUCT}"
 OutFile "..\build\AirHandFrameKeeper-${VERSION}-windows-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\AirHandFrameKeeper"
-VIProductVersion "0.2.0.0"
+VIProductVersion "0.2.1.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"

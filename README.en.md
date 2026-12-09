@@ -8,7 +8,7 @@ A small Windows tray app for the **AirHand host**. A changing pixel in the upper
 
 1. Run the `windows-x64-setup.exe` release asset on the host. The installer supports English and Simplified Chinese. It installs for the current Windows user under `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`.
 2. Leave **Start in the tray when I sign in to Windows** selected. The app enters standby in your interactive desktop after sign-in. Look for a small monitor icon in the notification area, including hidden icons.
-3. Connect to the host with AirHand. The tray shows the latest observed media path for active desktop sessions and the effective drawing rate. Automatic mode goes idle when the last desktop controller disconnects. Terminal-only connections keep it idle.
+3. Connect to the host with AirHand. The tray shows the current drawing rate. Automatic mode goes idle when the last desktop controller disconnects. Session detection has been verified with the AirHand 0.4.3 Windows service installation.
 
 Right-click the icon for the tray menu (Simplified Chinese). **随桌面会话自动启停** enables session detection, **手动持续启用** enables the marker manually and **暂停** pauses it. **显示器** selects the captured monitor. It follows the primary monitor by default. **像素大小** selects 1, 4, 8 or 16 physical pixels per side. **目标帧率** selects 30, 60 or 120 FPS. Try 1×1 at 60 first and compare the first keystroke after a pause with the marker on and off.
 
@@ -16,21 +16,7 @@ Right-click the icon for the tray menu (Simplified Chinese). **随桌面会话�
 
 The small gray marker is click-through and does not activate on update. Settings are saved beside the executable in `AirHandFrameKeeper.ini`. Select the correct monitor after switching screens in AirHand.
 
-## Direct and relayed video
-
-Direct video uses the host's upload and the controller's download. A relay also has to receive and forward that video. A connection to the upstream signaling server can coexist with direct media. The AirHand author described the rented default relay as a free public test service. Frame Keeper recognizes the default endpoint or pinned fingerprint shipped in the official 0.4.3 binaries. Other servers have unverified ownership. [Author's note](https://www.v2ex.com/t/1258609) · [Upstream media selector](https://github.com/sqlpxc/airhand/blob/v0.4.3/crates/airhand-link/src/direct/host.rs)
-
-| Observed desktop media path | Effective behavior |
-| --- | --- |
-| Every session confirmed direct | Your chosen pixel size and 30, 60 or 120 FPS. |
-| Any confirmed relay on the upstream default or on a server with missing identity | Notify and pause the marker. Resume once the current paths allow it. |
-| A confirmed relay on another endpoint | Notify and limit painting to 1×1 at 15 FPS. |
-| A session with unknown path | Limit to 1×1 at 15 FPS and notify if the state persists. Select Pause for zero extra painting. |
-| No desktop sessions / status unavailable | Automatic mode stays idle. Manual mode permits unrestricted local tests with confirmed zero sessions and caps an unavailable host at 15 FPS. |
-
-All controllers share one desktop. The strictest applicable limit wins and also applies to manual mode and command-line probes. The FPS limit controls local painting. Network bitrate depends on AirHand's encoder and the desktop content.
-
-For the **AirHand 0.4.3 Windows service installation**, the app subscribes to the local read-only tray pipe and checks its owner. AirHand exposes desktop session IDs there. While desktop sessions are active, Frame Keeper listens to the per-session Windows DBWIN channel, filters by the agent PID from that pipe, and matches the agent's media-selection messages to active session IDs. It discards raw messages and never writes or uploads peer identities or control codes. A reader already using the channel, late startup, filtering by AirHand's log level, and upstream format changes can leave the path unknown until another event. Disconnects clear cached paths. [Upstream status pipe](https://github.com/sqlpxc/airhand/blob/v0.4.3/client/src-tauri/src/winsvc/ipc.rs)
+The AirHand author offers a free public relay. To conserve shared bandwidth and keep sessions responsive for everyone, Frame Keeper shows a warning and continues at **1×1, up to 15 FPS** when it detects that relay. Other relays also trigger a traffic notice and an automatic reduction. Select **本次中转使用我的设置** in the tray to restore your usual pixel size and frame rate for this connection. Reconnecting restores the automatic limit. [Author’s note](https://www.v2ex.com/t/1258609)
 
 ## Upgrade or remove
 

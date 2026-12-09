@@ -37,7 +37,8 @@ std::wstring header(HINTERNET request, DWORD which) {
 }
 std::optional<transport::Reply> transport::fetch(std::wstring url, Access access, size_t limit, bool latestRedirect,
                            const std::atomic_bool& cancel) {
-    Http session(WinHttpOpen(L"AirHandFrameKeeper/0.2.0",
+    const auto agent = L"AirHandFrameKeeper/" + std::wstring(version);
+    Http session(WinHttpOpen(agent.c_str(),
         access == Access::Direct ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session.h || !WinHttpSetTimeouts(session.h, 5000, 7000, 7000, 8000)) return {};
