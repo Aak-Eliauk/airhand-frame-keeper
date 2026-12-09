@@ -11,15 +11,16 @@ AllowSkipFiles off
 !include "WinVer.nsh"
 
 !define PRODUCT "AirHand Frame Keeper"
-!define VERSION "0.1.0"
+!define VERSION "0.2.0"
 !define APP "AirHandFrameKeeper.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirHandFrameKeeper"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 !define HOMEURL "https://github.com/Aak-Eliauk/airhand-frame-keeper"
 Name "${PRODUCT}"
 OutFile "..\build\AirHandFrameKeeper-${VERSION}-windows-x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\AirHandFrameKeeper"
-VIProductVersion "0.1.0.0"
+VIProductVersion "0.2.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
@@ -110,6 +111,7 @@ done:
 SectionEnd
 
 Section "$(LoginTitle)" Login
+  DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
   ClearErrors
   WriteRegStr HKCU "${RUNKEY}" "AirHandFrameKeeper" '"$INSTDIR\${APP}" --background'
   IfErrors 0 +4
@@ -121,6 +123,7 @@ SectionEnd
 Section -Finish
   ${IfNot} ${SectionIsSelected} ${Login}
     DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
+    DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
   ${EndIf}
   ${GetParameters} $0
   ClearErrors
@@ -143,6 +146,19 @@ Function .onInit
     ReadRegStr $1 HKCU "${RUNKEY}" "AirHandFrameKeeper"
     ${If} $1 == ""
       !insertmacro UnselectSection ${Login}
+    ${Else}
+      ; Task Manager uses a REG_BINARY record. Odd state values disable the entry.
+      System::Alloc 32
+      Pop $2
+      System::Call 'advapi32::RegGetValueW(p 0x80000001, w "${APPROVED}", w "AirHandFrameKeeper", i 0x10008, p 0, p r2, *i 32) i.r3'
+      ${If} $3 = 0
+        System::Call '*$2(&i1 .r3)'
+        IntOp $3 $3 & 1
+        ${If} $3 = 1
+          !insertmacro UnselectSection ${Login}
+        ${EndIf}
+      ${EndIf}
+      System::Free $2
     ${EndIf}
   ${EndIf}
   ${GetParameters} $0
@@ -175,12 +191,30 @@ Section "Uninstall"
   Abort
 remove:
   DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
-  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "AirHandFrameKeeper"
+  DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
   Delete "$SMPROGRAMS\${PRODUCT}.lnk"
   Delete "$INSTDIR\AirHandFrameKeeper.ini"
   Delete "$INSTDIR\AirHandFrameKeeper.next.exe"
   Delete "$INSTDIR\LICENSE.txt"
+  ClearErrors
+  Delete "$INSTDIR\AirHandFrameKeeper.update.exe"
+  IfFileExists "$INSTDIR\AirHandFrameKeeper.update.exe" cleanupFailed
+  IfFileExists "$INSTDIR\AirHandFrameKeeper.ini" cleanupFailed
+  IfFileExists "$INSTDIR\AirHandFrameKeeper.next.exe" cleanupFailed
+  IfFileExists "$INSTDIR\LICENSE.txt" cleanupFailed
+  IfFileExists "$SMPROGRAMS\${PRODUCT}.lnk" cleanupFailed
+  ClearErrors
+  ReadRegStr $0 HKCU "${RUNKEY}" "AirHandFrameKeeper"
+  IfErrors +2 0
+  Goto cleanupFailed
   Delete "$INSTDIR\Uninstall.exe"
+  IfFileExists "$INSTDIR\Uninstall.exe" cleanupFailed
   DeleteRegKey HKCU "${ARP}"
   RMDir "$INSTDIR"
+  Goto finishUninstall
+cleanupFailed:
+  MessageBox MB_OK|MB_ICONSTOP "$(Failed)" /SD IDOK
+  SetErrorLevel 4
+  Abort
+finishUninstall:
 SectionEnd
