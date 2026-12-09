@@ -1,22 +1,22 @@
 # AirHand Frame Keeper
 
-A small Windows tray app for the **AirHand host**. A changing pixel in the upper-left corner of the captured monitor keeps Desktop Duplication producing frames while typing on an otherwise static desktop. The default is **one physical pixel at 60 updates per second**. This independent community project addresses the symptoms described in [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80).
+A small Windows tray app for the **AirHand host**. A changing pixel in the upper-left corner of the captured monitor keeps Desktop Duplication producing frames while typing on an otherwise static desktop. The default is **one physical pixel at 15 updates per second**. This independent community project addresses the symptoms described in [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80).
 
 [Download for Windows x64](https://github.com/Aak-Eliauk/airhand-frame-keeper/releases/latest) · [简体中文](README.md)
 
 ## Install and use
 
-1. Run the `windows-x64-setup.exe` release asset on the host. The installer supports English and Simplified Chinese. It installs for the current Windows user under `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`.
+1. Run the `windows-x64-setup.exe` release asset on the host. The installer supports English and Simplified Chinese. Choose a writable folder on the **Choose Install Location** page. The default is `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`. Upgrades use the registered folder. Rerun setup and select a different folder to move the program, preferences and shortcuts while preserving your sign-in setting.
 2. Leave **Start in the tray when I sign in to Windows** selected. The app enters standby in your interactive desktop after sign-in. Look for a small monitor icon in the notification area, including hidden icons.
-3. Connect to the host with AirHand. The tray shows the current drawing rate. Automatic mode goes idle when the last desktop controller disconnects. Session detection has been verified with the AirHand 0.4.3 Windows service installation.
+3. Connect to the host with AirHand. The tray shows the application version and current drawing rate. Automatic mode goes idle when the last desktop controller disconnects. Session detection has been verified with the AirHand 0.4.3 Windows service installation.
 
-Right-click the icon for the tray menu (Simplified Chinese). **随桌面会话自动启停** enables session detection, **手动持续启用** enables the marker manually and **暂停** pauses it. **显示器** selects the captured monitor. It follows the primary monitor by default. **像素大小** selects 1, 4, 8 or 16 physical pixels per side. **目标帧率** selects 30, 60 or 120 FPS. Try 1×1 at 60 first and compare the first keystroke after a pause with the marker on and off.
+Right-click the icon for the tray menu (Simplified Chinese). **随桌面会话自动启停** enables session detection, **手动持续启用** enables the marker manually and **暂停** pauses it. **显示器** selects the captured monitor. It follows the primary monitor by default. **像素大小** selects 1, 4, 8 or 16 physical pixels per side. **目标帧率** selects 15 (default), 30, 60 or 120 FPS. Try 1×1 at 15 first and compare the first keystroke after a pause with the marker on and off.
 
 **测量此屏幕的像素变化** measures for six seconds. Reopen the menu to see successful submissions and the observed DXGI pixel-change rate. The latter counts changes in one corner pixel. A 60 Hz display generally shows at most about 60 changes per second. Remote presentation and keystroke latency must be judged at the controller. Continuous capture can increase encoder use and network traffic.
 
 The small gray marker is click-through and does not activate on update. Settings are saved beside the executable in `AirHandFrameKeeper.ini`. Select the correct monitor after switching screens in AirHand.
 
-The AirHand author offers a free public relay. To conserve shared bandwidth and keep sessions responsive for everyone, Frame Keeper shows a warning and continues at **1×1, up to 15 FPS** when it detects that relay. Other relays also trigger a traffic notice and an automatic reduction. Select **本次中转使用我的设置** in the tray to restore your usual pixel size and frame rate for this connection. Reconnecting restores the automatic limit. [Author’s note](https://www.v2ex.com/t/1258609)
+To conserve shared bandwidth, Frame Keeper warns and automatically limits painting to **1×1, up to 15 FPS** only when media is confirmed to be using the author's public relay at `39.105.40.56:4433`. Unknown paths, direct connections and other relays use your selected frame rate. Other relays show a traffic notice and offer an optional per-connection bandwidth saver. [Author’s note](https://www.v2ex.com/t/1258609)
 
 ## Upgrade or remove
 
@@ -30,6 +30,6 @@ The standalone `AirHandFrameKeeper.exe` asset also runs directly as a portable a
 
 Use Visual Studio 2022 with Desktop development with C++ and a Windows SDK with C++/WinRT. From the repository root, run `build.cmd` for the x64 portable executable or `build.cmd setup` for the installer as well. The latter requires Unicode NSIS 3. If necessary, set `MAKENSIS` to the compiler's full path. Output files are in `build`. Verify release assets against `SHA256SUMS.txt`.
 
-For unattended use the installer supports `/S`, `/NOLAUNCH` and `/NOSTARTUP`. The uninstaller supports `/S`. Diagnostic command examples are in the [Chinese README](README.md#命令行). Source is available under the [MIT License](LICENSE).
+For unattended use the installer supports `/S`, `/NOLAUNCH` and `/NOSTARTUP`. To choose a directory, pass `/D=D:\Apps\AirHand Frame Keeper` last, without quotes even when the path contains spaces. The uninstaller supports `/S`. Diagnostic command examples are in the [Chinese README](README.md#命令行). Source is available under the [MIT License](LICENSE).
 
 Run `build.cmd test` for the offline route, policy and update-integrity regressions, or additionally run `build\KeeperRegression.exe --network` against the live public release. The installed executable supports `--startup on`, `--startup off` and `--startup status` (exit 0 when enabled, 1 when disabled).

@@ -77,9 +77,7 @@ SessionSnapshot parseSnapshot(const std::string& json) {
             const auto pin = normalized(choice.GetNamedString(L"fingerprint", L""));
             if (!endpoint.empty()) {
                 result.identity = sha256(endpoint + "|" + pin);
-                // SHA-256 of the normalized public defaults in the official v0.4.3 release.
-                if (sha256(endpoint) == "0f3decd7187bbf075d5aca444be84b1f3aea2df3710fb2e2934ad801321d48b8" ||
-                    sha256(pin) == "63a505a7f1a7a4d40e7324bafdc9500b8a640260f32b469f91cb32b019283b4b")
+                if (endpoint == "39.105.40.56:4433")
                     result.server = Server::UpstreamDefault;
                 else if (!result.identity.empty()) result.server = Server::Other;
             }
@@ -144,18 +142,18 @@ HostView summarize(const SessionSnapshot& snapshot, bool observing, uint64_t ses
     }
     return v;
 }
-Traffic trafficPolicy(const HostView& v, bool manual, bool paused, uint64_t restoredGroup) {
+Traffic trafficPolicy(const HostView& v, bool manual, bool paused, uint64_t lowTrafficGroup) {
     if (paused || (!manual && v.desktops <= 0)) return Traffic::Idle;
     if (v.desktops == 0 || (v.desktops > 0 && v.direct == v.desktops)) return Traffic::Full;
     if (v.relay > 0) {
         if (v.server == Server::UpstreamDefault) return Traffic::PublicRelay;
-        if (restoredGroup && restoredGroup == v.sessionGroup) return Traffic::RestoredRelay;
-        return Traffic::LimitedRelay;
+        if (lowTrafficGroup && lowTrafficGroup == v.sessionGroup) return Traffic::LimitedRelay;
+        return Traffic::OtherRelay;
     }
-    return Traffic::LimitedUnknown;
+    return Traffic::UnknownPath;
 }
 MarkerSettings effectiveMarker(Traffic policy, int size, int fps) {
     if (policy == Traffic::Idle) return {};
-    if (policy == Traffic::Full || policy == Traffic::RestoredRelay) return {size, fps};
-    return {1, (std::min)(fps, 15)};
+    if (policy == Traffic::PublicRelay || policy == Traffic::LimitedRelay) return {1, (std::min)(fps, 15)};
+    return {size, fps};
 }

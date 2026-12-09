@@ -22,6 +22,7 @@ std::vector<Display> displays();
 const Display* selectDisplay(const std::vector<Display>& list, const std::wstring& name);
 bool validSize(int size);
 bool validFps(int fps);
+inline constexpr int defaultFps = 15;
 int64_t ticks();
 int64_t frequency();
 
@@ -31,7 +32,7 @@ void watchHost(HANDLE stop, const std::function<void(const HostView&)>& publish)
 struct DrawPlan {
     bool active{};
     LONG x{}, y{};
-    int size{1}, fps{60};
+    int size{1}, fps{defaultFps};
     bool operator==(const DrawPlan&) const = default;
 };
 
