@@ -281,9 +281,27 @@ private:
     void menu(POINT anchor) {
         auto root = CreatePopupMenu();
         if (!root) return;
+        auto modes = CreatePopupMenu(), monitors = CreatePopupMenu(), speeds = CreatePopupMenu();
+        if (!modes || !monitors || !speeds) {
+            for (auto m : {modes, monitors, speeds, root}) if (m) DestroyMenu(m);
+            return;
+        }
+        constexpr UINT modeBase = 10, fpsBase = 20, displayBase = 100;
+        for (UINT i = 0; i < std::size(modeNames); ++i)
+            menuChoice(modes, modeBase + i, modeNames[i], i == static_cast<UINT>(mode));
+        for (UINT i = 0; i < std::size(markerRates); ++i)
+            menuChoice(speeds, fpsBase + i, std::to_wstring(markerRates[i]) + L" FPS", markerRates[i] == fps);
+        // A display can be disconnected while the shell's popup loop is active.
+        const auto offered = displayChoices(screens, device);
+        for (size_t i = 0; i < offered.size(); ++i)
+            menuChoice(monitors, displayBase + static_cast<UINT>(i), offered[i].label, offered[i].name == device);
         AppendMenuW(root, MF_STRING, 1, L"打开主窗口");
-        AppendMenuW(root, MF_STRING, 2, mode == Mode::Paused ? L"恢复补帧" : L"暂停补帧");
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(modes), L"运行模式");
+        AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(monitors), L"显示器");
+        AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(speeds), L"目标帧率");
+        AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(root, MF_STRING, 2, mode == Mode::Paused ? L"恢复补帧" : L"暂停补帧");
         AppendMenuW(root, MF_STRING, 3, L"退出 Frame Keeper");
         SetMenuDefaultItem(root, 1, FALSE);
         if (anchor.x == -1 && anchor.y == -1) GetCursorPos(&anchor);
@@ -295,7 +313,13 @@ private:
         if (choice == 1) { showPanel(); return; }
         Shell_NotifyIconW(NIM_SETFOCUS, &icon);
         if (choice == 2) setMode(mode == Mode::Paused ? beforePause : Mode::Paused);
-        if (choice == 3) PostQuitMessage(0);
+        else if (choice == 3) PostQuitMessage(0);
+        else if (choice >= modeBase && choice < modeBase + std::size(modeNames))
+            panelChoice({IDC_MODE, static_cast<int>(choice - modeBase)});
+        else if (choice >= fpsBase && choice < fpsBase + std::size(markerRates))
+            panelChoice({IDC_FPS, markerRates[choice - fpsBase]});
+        else if (choice >= displayBase && choice - displayBase < offered.size())
+            panelChoice({IDC_DISPLAY, 0, offered[choice - displayBase].name});
     }
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) {
         if (msg == hostMsg) {

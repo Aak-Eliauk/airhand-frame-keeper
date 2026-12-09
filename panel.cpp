@@ -1,56 +1,184 @@
 #include "panel.h"
 #include "update.h"
+#include <dwmapi.h>
+#include <gdiplus.h>
 #include <iterator>
 
-#pragma comment(linker, "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "gdiplus.lib")
+#pragma comment(lib, "dwmapi.lib")
+#pragma comment(                                                                                                 \
+    linker,                                                                                                      \
+    "/manifestdependency:\"type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'\"")
 
 namespace {
+using namespace Gdiplus;
 constexpr UINT rebuildFonts = WM_APP + 30;
-constexpr auto ink = RGB(37, 42, 44), muted = RGB(85, 95, 99), line = RGB(218, 223, 222);
-constexpr auto side = RGB(244, 246, 245), paper = RGB(255, 255, 255), green = RGB(28, 127, 105);
-RECT units(HWND w, int x, int y, int right, int bottom) {
-    RECT rect{x, y, right, bottom};
-    MapDialogRect(w, &rect);
-    return rect;
+struct Theme {
+    COLORREF page, rail, ink, muted, edge, track, selected, onSelected, card, onCard, subCard, cardEdge, live,
+        idle;
+};
+Theme theme(bool dark, bool contrast) {
+    if (contrast) {
+        auto bg = GetSysColor(COLOR_WINDOW), fg = GetSysColor(COLOR_WINDOWTEXT);
+        auto hi = GetSysColor(COLOR_HIGHLIGHT), on = GetSysColor(COLOR_HIGHLIGHTTEXT);
+        return {bg, bg, fg, fg, fg, bg, hi, on, bg, fg, fg, fg, hi, fg};
+    }
+    if (dark) {
+        return {RGB(23, 25, 27),    RGB(18, 20, 22),    RGB(240, 242, 242), RGB(175, 181, 183),
+                RGB(61, 66, 69),    RGB(43, 47, 49),    RGB(221, 230, 225), RGB(27, 33, 31),
+                RGB(36, 44, 42),    RGB(240, 246, 243), RGB(182, 197, 190), RGB(69, 83, 76),
+                RGB(111, 222, 174), RGB(233, 191, 114)};
+    }
+    return {RGB(252, 252, 251), RGB(242, 243, 242), RGB(36, 41, 39),    RGB(92, 101, 97),  RGB(216, 221, 218),
+            RGB(235, 238, 236), RGB(38, 46, 42),    RGB(249, 251, 250), RGB(35, 43, 40),   RGB(247, 250, 248),
+            RGB(183, 199, 190), RGB(67, 80, 73),    RGB(109, 221, 168), RGB(235, 194, 120)};
 }
-void fill(HDC dc, RECT r, COLORREF color) {
-    SetDCBrushColor(dc, color);
+RECT units(HWND w, int l, int t, int r, int b) {
+    RECT box{l, t, r, b};
+    MapDialogRect(w, &box);
+    return box;
+}
+Color color(COLORREF c) {
+    return Color(255, GetRValue(c), GetGValue(c), GetBValue(c));
+}
+void fill(HDC dc, RECT r, COLORREF c) {
+    SetDCBrushColor(dc, c);
     FillRect(dc, &r, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
 }
-void rounded(HDC dc, RECT r, int radius, COLORREF edge, COLORREF face) {
-    const auto pen = SelectObject(dc, GetStockObject(DC_PEN));
-    const auto brush = SelectObject(dc, GetStockObject(DC_BRUSH));
-    SetDCPenColor(dc, edge);
-    SetDCBrushColor(dc, face);
-    RoundRect(dc, r.left, r.top, r.right, r.bottom, radius, radius);
-    SelectObject(dc, brush);
-    SelectObject(dc, pen);
+void roundBox(Graphics& g, RECT rc, float radius, COLORREF face, COLORREF edge) {
+    const float x = rc.left + .5f, y = rc.top + .5f, w = static_cast<float>(rc.right - rc.left - 1),
+                h = static_cast<float>(rc.bottom - rc.top - 1);
+    if (w <= 0 || h <= 0) {
+        return;
+    }
+    const float d = (std::min)({2 * radius, w, h});
+    GraphicsPath path;
+    path.AddArc(x, y, d, d, 180, 90);
+    path.AddArc(x + w - d, y, d, d, 270, 90);
+    path.AddArc(x + w - d, y + h - d, d, d, 0, 90);
+    path.AddArc(x, y + h - d, d, d, 90, 90);
+    path.CloseFigure();
+    SolidBrush brush(color(face));
+    g.FillPath(&brush, &path);
+    if (edge != face) {
+        Pen pen(color(edge));
+        g.DrawPath(&pen, &path);
+    }
 }
-void caption(HWND w, int id, const std::wstring& text) {
-    wchar_t current[512]{};
-    GetDlgItemTextW(w, id, current, ARRAYSIZE(current));
-    if (text != current) SetDlgItemTextW(w, id, text.c_str());
+void glyph(Graphics& g, int kind, float x, float y, float s, COLORREF tint) {
+    auto state = g.Save();
+    g.TranslateTransform(x, y);
+    g.ScaleTransform(s / 20.f, s / 20.f);
+    Pen pen(color(tint), 1.5f);
+    pen.SetStartCap(LineCapRound);
+    pen.SetEndCap(LineCapRound);
+    pen.SetLineJoin(LineJoinRound);
+    if (kind == IDC_OVERVIEW) {
+        g.DrawRectangle(&pen, 2.f, 2.f, 6.f, 6.f);
+        g.DrawRectangle(&pen, 12.f, 2.f, 6.f, 6.f);
+        g.DrawRectangle(&pen, 2.f, 12.f, 6.f, 6.f);
+        g.DrawRectangle(&pen, 12.f, 12.f, 6.f, 6.f);
+    } else if (kind == IDC_SETTINGS) {
+        g.DrawLine(&pen, 2.f, 5.f, 7.f, 5.f);
+        g.DrawEllipse(&pen, 7.f, 2.5f, 5.f, 5.f);
+        g.DrawLine(&pen, 12.f, 5.f, 18.f, 5.f);
+        g.DrawLine(&pen, 2.f, 15.f, 4.f, 15.f);
+        g.DrawEllipse(&pen, 4.f, 12.5f, 5.f, 5.f);
+        g.DrawLine(&pen, 9.f, 15.f, 18.f, 15.f);
+    } else if (kind == IDC_UPDATE) {
+        g.DrawArc(&pen, 3.f, 3.f, 14.f, 14.f, -155.f, 279.f);
+        g.DrawLine(&pen, 2.f, 3.f, 2.f, 8.f);
+        g.DrawLine(&pen, 2.f, 8.f, 7.f, 8.f);
+    } else {
+        g.DrawRectangle(&pen, 1.5f, 3.f, 17.f, 11.f);
+        g.DrawLine(&pen, 10.f, 15.f, 10.f, 17.5f);
+        g.DrawLine(&pen, 6.f, 18.f, 14.f, 18.f);
+    }
+    g.Restore(state);
 }
-void add(HWND w, int id, const std::wstring& text) {
-    SendDlgItemMessageW(w, id, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+void label(HDC dc, RECT r, const wchar_t* text, HFONT f, COLORREF c, UINT align = DT_LEFT) {
+    auto old = SelectObject(dc, f);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, c);
+    DrawTextW(dc, text, -1, &r, align | DT_SINGLELINE | DT_VCENTER | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, old);
 }
-void selectIndex(HWND w, int id, int index) {
-    if (SendDlgItemMessageW(w, id, CB_GETCURSEL, 0, 0) != index)
-        SendDlgItemMessageW(w, id, CB_SETCURSEL, index, 0);
+void caption(HWND w, int id, const std::wstring& s) {
+    wchar_t old[512]{};
+    GetDlgItemTextW(w, id, old, ARRAYSIZE(old));
+    if (s != old) {
+        SetDlgItemTextW(w, id, s.c_str());
+    }
 }
-std::wstring monitorLabel(const Display& d) {
+void checked(HWND w, int id, bool value) {
+    const UINT state = value ? BST_CHECKED : BST_UNCHECKED;
+    if (IsDlgButtonChecked(w, id) != state) {
+        CheckDlgButton(w, id, state);
+    }
+}
+constexpr int formIds[]{IDC_MODE_LABEL,    IDC_MODE_AUTO, IDC_MODE_MANUAL, IDC_MODE_PAUSED,
+                        IDC_DISPLAY_LABEL, IDC_DISPLAY,   IDC_FPS_LABEL,   IDC_FPS_15,
+                        IDC_FPS_30,        IDC_FPS_60,    IDC_FPS_120,     IDC_PIXEL_SIZE_LABEL,
+                        IDC_SIZE_ONE,      IDC_SIZE_FOUR, IDC_SIZE_EIGHT,  IDC_SIZE_SIXTEEN,
+                        IDC_STARTUP,       IDC_UPDATE,    IDC_FEEDBACK};
+constexpr int actionIds[]{IDC_OVERVIEW,     IDC_SETTINGS,    IDC_MEASURE,  IDC_SAVER,     IDC_MODE_AUTO,
+                          IDC_MODE_MANUAL,  IDC_MODE_PAUSED, IDC_DISPLAY,  IDC_FPS_15,    IDC_FPS_30,
+                          IDC_FPS_60,       IDC_FPS_120,     IDC_SIZE_ONE, IDC_SIZE_FOUR, IDC_SIZE_EIGHT,
+                          IDC_SIZE_SIXTEEN, IDC_STARTUP,     IDC_UPDATE};
+bool segment(int id) {
+    return (id >= IDC_MODE_AUTO && id <= IDC_MODE_PAUSED) || (id >= IDC_FPS_15 && id <= IDC_FPS_120) ||
+           (id >= IDC_SIZE_ONE && id <= IDC_SIZE_SIXTEEN);
+}
+std::wstring screenLabel(const Display& d) {
     const auto suffix = d.name.rfind(L"DISPLAY");
-    auto label = suffix == std::wstring::npos ? d.name : L"显示器 " + d.name.substr(suffix + 7);
-    return label + (d.primary ? L"（主）" : L"") + L"  " +
-        std::to_wstring(d.bounds.right-d.bounds.left) + L" × " + std::to_wstring(d.bounds.bottom-d.bounds.top) +
-        L"  " + std::to_wstring(d.refresh) + L" Hz";
+    auto name = suffix == std::wstring::npos ? d.name : L"显示器 " + d.name.substr(suffix + 7);
+    return name + (d.primary ? L"（主屏）" : L"") + L"  " + std::to_wstring(d.bounds.right - d.bounds.left) +
+           L" × " + std::to_wstring(d.bounds.bottom - d.bounds.top) + L"  ·  " + std::to_wstring(d.refresh) +
+           L" Hz";
 }
+} // namespace
+std::vector<DisplayChoice> displayChoices(const std::vector<Display>& screens, const std::wstring& selected) {
+    std::vector<DisplayChoice> options{{L"", L"跟随主显示器"}};
+    bool found = selected.empty();
+    for (const auto& d : screens) {
+        options.push_back({d.name, screenLabel(d)});
+        found |= d.name == selected;
+    }
+    if (!found) {
+        options.push_back({selected, selected + L"（离线）"});
+    }
+    return options;
 }
-
-Panel::~Panel() { if (dialog) DestroyWindow(dialog); }
+void menuChoice(HMENU menu, UINT id, const std::wstring& text, bool check) {
+    MENUITEMINFOW item{sizeof item};
+    item.fMask = MIIM_ID | MIIM_STATE | MIIM_FTYPE | MIIM_STRING;
+    item.fType = MFT_STRING | MFT_RADIOCHECK;
+    item.fState = check ? MFS_CHECKED : MFS_UNCHECKED;
+    item.wID = id;
+    item.dwTypeData = const_cast<wchar_t*>(text.c_str());
+    InsertMenuItemW(menu, GetMenuItemCount(menu), TRUE, &item);
+}
+Panel::~Panel() {
+    if (dialog) {
+        DestroyWindow(dialog);
+    }
+}
 bool Panel::open() {
-    if (!dialog && !CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_KEEPER),
-        nullptr, proc, reinterpret_cast<LPARAM>(this))) return false;
+    if (!dialog) {
+        GdiplusStartupInput input;
+        if (GdiplusStartup(&graphicsToken, &input, nullptr) != Ok) {
+            return false;
+        }
+        if (!CreateDialogParamW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_KEEPER), nullptr, proc,
+                                reinterpret_cast<LPARAM>(this))) {
+            if (graphicsToken) {
+                GdiplusShutdown(graphicsToken);
+            }
+            graphicsToken = 0;
+            return false;
+        }
+    }
     ShowWindow(dialog, IsIconic(dialog) ? SW_RESTORE : SW_SHOW);
     timer();
     SetForegroundWindow(GetLastActivePopup(dialog));
@@ -66,197 +194,356 @@ INT_PTR CALLBACK Panel::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     return self ? self->handle(msg, wp, lp) : FALSE;
 }
 void Panel::clearFonts() {
-    for (auto f : {headingFont, mediumFont, metricFont}) if (f) DeleteObject(f);
-    headingFont = mediumFont = metricFont = nullptr;
+    for (auto f : {headingFont, mediumFont, metricFont, smallFont}) {
+        if (f) {
+            DeleteObject(f);
+        }
+    }
+    headingFont = mediumFont = metricFont = smallFont = nullptr;
 }
 void Panel::fonts() {
-    LOGFONTW face{};
     auto base = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
-    if (!GetObjectW(base, sizeof face, &face)) return;
-    auto make = [&](int points, int weight) {
-        face.lfHeight = -MulDiv(points, GetDpiForWindow(dialog), 72);
+    LOGFONTW face{};
+    if (!GetObjectW(base, sizeof face, &face)) {
+        return;
+    }
+    HFONT old[]{headingFont, mediumFont, metricFont, smallFont};
+    auto make = [&](int pts, int weight, const wchar_t* family) {
+        face.lfHeight = -MulDiv(pts, GetDpiForWindow(dialog), 72);
         face.lfWeight = weight;
+        wcscpy_s(face.lfFaceName, family);
         return CreateFontIndirectW(&face);
     };
-    auto oldHeading = headingFont, oldMedium = mediumFont, oldMetric = metricFont;
-    headingFont = make(17, FW_SEMIBOLD);
-    mediumFont = make(11, FW_SEMIBOLD);
-    metricFont = make(16, FW_SEMIBOLD);
-    for (int id : {IDC_HEADING, IDC_BRAND, IDC_STATE, IDC_TARGET, IDC_RATE}) {
-        const auto font = id == IDC_HEADING ? headingFont : id == IDC_TARGET || id == IDC_RATE ? metricFont : mediumFont;
-        SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(font ? font : base), TRUE);
+    headingFont = make(17, FW_SEMIBOLD, L"Microsoft YaHei UI");
+    mediumFont = make(11, FW_SEMIBOLD, L"Microsoft YaHei UI");
+    metricFont = make(22, FW_SEMIBOLD, L"Segoe UI");
+    smallFont = make(8, FW_NORMAL, L"Microsoft YaHei UI");
+    for (int id : {IDC_HEADING, IDC_STATE, IDC_TARGET, IDC_RATE, IDC_VERSION, IDC_TARGET_LABEL, IDC_RATE_LABEL}) {
+        auto f = id == IDC_HEADING                    ? headingFont
+                 : id == IDC_STATE                    ? mediumFont
+                 : id == IDC_TARGET || id == IDC_RATE ? metricFont
+                                                      : smallFont;
+        SendDlgItemMessageW(dialog, id, WM_SETFONT, reinterpret_cast<WPARAM>(f ? f : base), TRUE);
     }
-    for (auto f : {oldHeading, oldMedium, oldMetric}) if (f) DeleteObject(f);
+    for (auto f : old) {
+        if (f) {
+            DeleteObject(f);
+        }
+    }
 }
 void Panel::palette() {
     HIGHCONTRASTW pref{sizeof pref};
-    highContrast = SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof pref, &pref, 0) && (pref.dwFlags & HCF_HIGHCONTRASTON);
-}
-COLORREF Panel::background(bool rail) const {
-    return highContrast ? GetSysColor(COLOR_WINDOW) : rail ? side : paper;
+    highContrast =
+        SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof pref, &pref, 0) && (pref.dwFlags & HCF_HIGHCONTRASTON);
+    DWORD light = 1, bytes = sizeof light;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &bytes);
+    dark = !highContrast && !light;
+    BOOL darkCaption = dark;
+    DwmSetWindowAttribute(dialog, 20, &darkCaption, sizeof darkCaption);
 }
 void Panel::paint(HDC dc) {
+    auto t = theme(dark, highContrast);
     RECT client{};
     GetClientRect(dialog, &client);
-    fill(dc, client, background(false));
-    RECT rail = units(dialog, 0, 0, 96, 232);
+    fill(dc, client, t.page);
+    auto rail = units(dialog, 0, 0, 46, 215);
     rail.bottom = client.bottom;
-    fill(dc, rail, background(true));
-    const auto edge = highContrast ? GetSysColor(COLOR_WINDOWTEXT) : line;
-    fill(dc, {rail.right-1, 0, rail.right, client.bottom}, edge);
-    const int radius = MulDiv(14, GetDpiForWindow(dialog), 96);
+    fill(dc, rail, t.rail);
+    fill(dc, {rail.right - 1, 0, rail.right, client.bottom}, t.edge);
+    const float scale = GetDpiForWindow(dialog) / 96.f;
+    Graphics g(dc);
+    g.SetSmoothingMode(SmoothingModeAntiAlias);
+    auto brand = units(dialog, 12, 13, 34, 33);
+    roundBox(g, brand, 7 * scale, t.selected, t.selected);
+    const float mark = (brand.bottom - brand.top) * .61f;
+    glyph(g, IDC_DISPLAY, (brand.left + brand.right - mark) / 2, (brand.top + brand.bottom - mark) / 2, mark,
+          t.onSelected);
     if (settings) {
-        auto rule = units(dialog, 114, 154, 407, 155);
-        rule.bottom = rule.top + 1;
-        fill(dc, rule, edge);
-    } else {
-        rounded(dc, units(dialog, 113, 43, 409, 154), radius, edge, background(false));
-        auto rule = units(dialog, 126, 103, 396, 104);
-        rule.bottom = rule.top + 1;
-        fill(dc, rule, edge);
-        auto dot = units(dialog, 126, 58, 131, 63);
-        dot.bottom = dot.top + dot.right - dot.left;
-        const auto color = highContrast ? edge : active ? green : muted;
-        rounded(dc, dot, radius, color, color);
+        const auto rule = units(dialog, 61, 153, 353, 154);
+        Pen pen(color(t.edge));
+        g.DrawLine(&pen, Point(rule.left, rule.top), Point(rule.right, rule.top));
+        return;
     }
+    roundBox(g, units(dialog, 60, 42, 354, 144), 12 * scale, t.card, highContrast ? t.ink : t.card);
+    auto separator = units(dialog, 73, 96, 341, 97);
+    Pen divider(color(t.cardEdge));
+    g.DrawLine(&divider, Point(separator.left, separator.top), Point(separator.right, separator.top));
+    const auto dot = units(dialog, 73, 57, 78, 62);
+    SolidBrush signal(color(statusDot));
+    g.FillEllipse(&signal, Rect(dot.left, dot.top, dot.right - dot.left, dot.right - dot.left));
+    const auto symbol = units(dialog, 62, 157, 79, 170);
+    glyph(g, IDC_DISPLAY, (float)symbol.left, (float)symbol.top, (float)(symbol.bottom - symbol.top), t.muted);
 }
-void Panel::navigation(const DRAWITEMSTRUCT& d) {
-    const auto dc = d.hDC;
-    const int scale = GetDpiForWindow(dialog);
-    auto px = [scale](int n){ return MulDiv(n, scale, 96); };
-    bool overview = d.CtlID == IDC_OVERVIEW;
-    bool selected = overview != settings;
-    auto face = background(true);
-    auto text = highContrast ? GetSysColor(COLOR_WINDOWTEXT) : ink;
-    fill(dc, d.rcItem, face);
-    if (selected || (d.itemState & ODS_SELECTED)) {
-        face = highContrast ? GetSysColor(COLOR_HIGHLIGHT) : RGB(223, 231, 227);
-        if (highContrast) text = GetSysColor(COLOR_HIGHLIGHTTEXT);
-        rounded(dc, d.rcItem, px(10), face, face);
+LRESULT CALLBACK Panel::buttonProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR data) {
+    auto self = reinterpret_cast<Panel*>(data);
+    if (msg == WM_PAINT) {
+        PAINTSTRUCT ps{};
+        auto dc = BeginPaint(w, &ps);
+        self->button(w, dc);
+        EndPaint(w, &ps);
+        return 0;
     }
-    const int x = d.rcItem.left + px(10), y = (d.rcItem.top+d.rcItem.bottom)/2;
-    for (int i = 0; i < 2; ++i) {
-        const int top = y + px(i ? 2 : -6);
-        if (overview) {
-            for (int j = 0; j < 2; ++j)
-                rounded(dc, {x+px(8*j), top, x+px(8*j+6), top+px(6)}, px(2), text, face);
+    if (msg == WM_PRINTCLIENT) {
+        self->button(w, reinterpret_cast<HDC>(wp));
+        return 0;
+    }
+    if (msg == WM_ERASEBKGND) {
+        return 1;
+    }
+    if (msg == WM_MOUSEMOVE && self->hot != w) {
+        self->hot = w;
+        TRACKMOUSEEVENT track{sizeof track, TME_LEAVE, w, 0};
+        TrackMouseEvent(&track);
+        InvalidateRect(w, nullptr, FALSE);
+    } else if (msg == WM_MOUSELEAVE && self->hot == w) {
+        self->hot = nullptr;
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(w, buttonProc, id);
+        return DefSubclassProc(w, msg, wp, lp);
+    }
+    const auto result = DefSubclassProc(w, msg, wp, lp);
+    if (msg == BM_SETCHECK || msg == BM_SETSTATE || msg == WM_SETFOCUS || msg == WM_KILLFOCUS ||
+        msg == WM_ENABLE || msg == WM_UPDATEUISTATE || msg == WM_SETTEXT) {
+        InvalidateRect(w, nullptr, FALSE);
+    }
+    return result;
+}
+void Panel::button(HWND w, HDC dc) {
+    const int id = GetDlgCtrlID(w);
+    RECT r{};
+    GetClientRect(w, &r);
+    wchar_t text[280]{};
+    GetWindowTextW(w, text, ARRAYSIZE(text));
+    const bool nav = id == IDC_OVERVIEW || id == IDC_SETTINGS;
+    const bool toggle = id == IDC_STARTUP || id == IDC_SAVER;
+    const bool enabled = IsWindowEnabled(w) != FALSE;
+    const bool checkedNow = SendMessageW(w, BM_GETCHECK, 0, 0) == BST_CHECKED;
+    const bool hover = hot == w && enabled, pressed = (SendMessageW(w, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0;
+    const int dpi = GetDpiForWindow(w);
+    auto px = [dpi](int n) { return MulDiv(n, dpi, 96); };
+    auto t = theme(dark, highContrast);
+    auto font = reinterpret_cast<HFONT>(SendMessageW(dialog, WM_GETFONT, 0, 0));
+    RECT textBox = r;
+    COLORREF tint = enabled ? t.ink : t.muted;
+    UINT alignment = DT_CENTER;
+    fill(dc, r, nav ? t.rail : t.page);
+    {
+        Graphics g(dc);
+        g.SetSmoothingMode(SmoothingModeAntiAlias);
+        if (nav) {
+            const bool selected = (id == IDC_SETTINGS) == settings;
+            if (hover || selected) {
+                roundBox(g, r, (float)px(8), selected ? t.track : t.page,
+                         selected && highContrast ? t.ink : t.rail);
+            }
+            const int size = px(18), top = px(6);
+            glyph(g, id, (r.right - size) / 2.f, (float)top, (float)size, selected ? t.ink : t.muted);
+            textBox.top = top + size;
+            textBox.bottom -= px(2);
+            font = smallFont;
+            tint = selected ? t.ink : t.muted;
+        } else if (segment(id)) {
+            const bool first = id == IDC_MODE_AUTO || id == IDC_FPS_15 || id == IDC_SIZE_ONE;
+            const bool last = id == IDC_MODE_PAUSED || id == IDC_FPS_120 || id == IDC_SIZE_SIXTEEN;
+            RECT track = r;
+            if (!first) {
+                track.left -= px(10);
+            }
+            if (!last) {
+                track.right += px(10);
+            }
+            roundBox(g, track, (float)px(8), t.track, highContrast ? t.edge : t.track);
+            RECT pill = r;
+            InflateRect(&pill, -px(2), -px(2));
+            if (checkedNow || hover || pressed) {
+                auto bg = checkedNow ? t.selected : t.page;
+                roundBox(g, pill, (float)px(6), bg, highContrast ? t.ink : bg);
+            }
+            if (checkedNow) {
+                tint = t.onSelected;
+            }
+        } else if (toggle) {
+            const int width = px(32), height = px(18), right = r.right - px(2), top = (r.bottom - height) / 2;
+            RECT track{right - width, top, right, top + height};
+            auto bg = checkedNow ? t.selected : t.track;
+            roundBox(g, track, height / 2.f, bg, checkedNow ? t.selected : t.edge);
+            const int d = height - 2 * px(3), x = checkedNow ? right - px(3) - d : right - width + px(3);
+            SolidBrush knob(color(checkedNow ? t.onSelected : t.muted));
+            g.FillEllipse(&knob, x, top + px(3), d, d);
+            alignment = DT_LEFT;
+            textBox.right = track.left - px(10);
         } else {
-            fill(dc, {x, top+px(2), x+px(15), top+px(3)}, text);
-            int knob = x+px(i ? 9 : 3);
-            rounded(dc, {knob, top, knob+px(4), top+px(5)}, px(3), text, text);
+            const bool monitor = id == IDC_DISPLAY;
+            const bool solid = id == IDC_MEASURE && enabled;
+            auto face = solid ? t.selected : hover || pressed ? t.track : t.page;
+            roundBox(g, r, (float)px(8), face, solid ? t.selected : t.edge);
+            tint = solid ? t.onSelected : tint;
+            if (monitor) {
+                const int size = px(15);
+                glyph(g, IDC_DISPLAY, (float)px(10), (r.bottom - size) / 2.f, (float)size, t.muted);
+                const float x = (float)(r.right - px(18)), y = r.bottom / 2.f - px(2);
+                Pen pen(color(t.muted), (float)px(1));
+                pen.SetLineJoin(LineJoinRound);
+                PointF pts[]{{x, y}, {x + px(4), y + px(4)}, {x + px(8), y}};
+                g.DrawLines(&pen, pts, 3);
+                textBox.left = px(32);
+                textBox.right -= px(27);
+                alignment = DT_LEFT;
+            } else if (id == IDC_UPDATE) {
+                const int size = px(13);
+                glyph(g, IDC_UPDATE, (float)px(10), (r.bottom - size) / 2.f, (float)size, tint);
+                textBox.left += px(18);
+            }
         }
     }
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, text);
-    auto old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(d.hwndItem, WM_GETFONT, 0, 0)));
-    RECT label = d.rcItem;
-    label.left = x + px(25);
-    DrawTextW(dc, overview ? L"概览" : L"设置", -1, &label, DT_SINGLELINE | DT_VCENTER | DT_LEFT);
-    SelectObject(dc, old);
-    if ((d.itemState & ODS_FOCUS) && !(d.itemState & ODS_NOFOCUSRECT)) {
-        auto focus = d.rcItem;
-        InflateRect(&focus, -px(3), -px(3));
-        DrawFocusRect(dc, &focus);
+    label(dc, textBox, text, font, tint, alignment);
+    if (GetFocus() == w && !(SendMessageW(w, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
+        RECT f = r;
+        InflateRect(&f, -px(4), -px(4));
+        DrawFocusRect(dc, &f);
     }
 }
 void Panel::timer() {
-    if (!settings && active && IsWindowVisible(dialog) && !IsIconic(dialog)) SetTimer(dialog, 1, 1000, nullptr);
-    else KillTimer(dialog, 1);
+    if (!settings && active && IsWindowVisible(dialog) && !IsIconic(dialog)) {
+        SetTimer(dialog, 1, 1000, nullptr);
+    } else {
+        KillTimer(dialog, 1);
+    }
 }
 void Panel::refreshRate() {
-    wchar_t text[40]{};
-    if (active) swprintf_s(text, L"%.1f Hz", rate.load()/10.0);
-    caption(dialog, IDC_RATE, active ? text : L"—");
+    wchar_t text[35]{};
+    swprintf_s(text, L"%.1f Hz", active ? rate.load() / 10.0 : 0.0);
+    caption(dialog, IDC_RATE, text);
 }
 void Panel::selectPage(bool next) {
     settings = next;
-    for (int id = IDC_STATE; id <= IDC_SAVER; ++id)
+    for (int id = IDC_STATE; id <= IDC_MONITOR_TEXT; ++id) {
         ShowWindow(GetDlgItem(dialog, id), !settings && (id != IDC_SAVER || availableSaver) ? SW_SHOW : SW_HIDE);
-    for (int id = IDC_MODE_LABEL; id <= IDC_FEEDBACK; ++id)
+    }
+    for (int id : formIds) {
         ShowWindow(GetDlgItem(dialog, id), settings ? SW_SHOW : SW_HIDE);
-    caption(dialog, IDC_HEADING, settings ? L"设置" : L"会话概览");
+    }
+    caption(dialog, IDC_HEADING, settings ? L"补帧设置" : L"会话概览");
     InvalidateRect(dialog, nullptr, TRUE);
-    InvalidateRect(GetDlgItem(dialog, IDC_OVERVIEW), nullptr, TRUE);
-    InvalidateRect(GetDlgItem(dialog, IDC_SETTINGS), nullptr, TRUE);
+    for (int id : {IDC_OVERVIEW, IDC_SETTINGS}) {
+        InvalidateRect(GetDlgItem(dialog, id), nullptr, FALSE);
+    }
     refresh();
 }
 void Panel::refresh() {
-    if (!dialog) return;
+    if (!dialog) {
+        return;
+    }
     const auto v = read();
-    auto previousActive = active;
+    const auto t = theme(dark, highContrast);
     active = v.active;
-    availableSaver = v.policy == Traffic::LimitedRelay || v.policy == Traffic::OtherRelay;
+    availableSaver = v.policy == Traffic::OtherRelay || v.policy == Traffic::LimitedRelay;
     group = v.host.sessionGroup;
-    const auto state = v.renderError ? L"补帧出错" : v.mode == Mode::Paused ? L"补帧已暂停" :
-        !v.hasDisplay ? L"等待显示器" : active ? L"正在补帧" : L"等待远控连接";
+    auto dot = v.renderError            ? (highContrast ? t.ink : RGB(242, 134, 122))
+               : active                 ? t.live
+               : v.mode == Mode::Paused ? t.subCard
+                                        : t.idle;
+    if (statusDot != dot) {
+        statusDot = dot;
+        auto area = units(dialog, 71, 55, 81, 64);
+        InvalidateRect(dialog, &area, FALSE);
+    }
+    auto state = v.renderError            ? L"绘制出错"
+                 : v.mode == Mode::Paused ? L"已暂停补帧"
+                 : !v.hasDisplay          ? L"等待显示器"
+                 : active                 ? L"正在补帧"
+                 : v.host.desktops < 0    ? L"等待 AirHand"
+                                          : L"等待远控连接";
     caption(dialog, IDC_STATE, state);
-    auto route = v.status;
+    std::wstring detail = v.status;
     if (v.host.desktops > 0) {
-        route += L"\r\n会话 " + std::to_wstring(v.host.desktops) + L"  ·  直连 " + std::to_wstring(v.host.direct) +
-            L"  /  中转 " + std::to_wstring(v.host.relay) + L"  /  未知 " +
-            std::to_wstring(v.host.desktops-v.host.direct-v.host.relay);
-        route += v.host.server == Server::UpstreamDefault ? L"  ·  默认服务" :
-            v.host.server == Server::Other ? L"  ·  其他服务" : L"  ·  服务未知";
-        if (!v.host.observing) route += L"（路径事件暂不可用）";
+        if (v.host.desktops > 1) {
+            detail += L"  ·  直连 " + std::to_wstring(v.host.direct) + L" / 中转 " +
+                      std::to_wstring(v.host.relay) + L" / 未知 " +
+                      std::to_wstring(v.host.desktops - v.host.direct - v.host.relay);
+        } else if (v.mode == Mode::Paused) {
+            detail += v.host.direct ? L"  ·  桌面直连" : v.host.relay ? L"  ·  中转" : L"  ·  媒体路径未知";
+        }
+        detail += v.host.server == Server::UpstreamDefault ? L"  ·  默认服务"
+                  : v.host.server == Server::Other         ? L"  ·  其他服务"
+                                                           : L"";
+        if (!v.host.observing) {
+            detail += L"  ·  路径事件暂不可用";
+        }
+    } else if (v.mode == Mode::Auto && v.hasDisplay && !v.renderError) {
+        detail = v.host.desktops < 0 ? L"正在等待被控端报告会话状态" : L"有桌面会话接入时自动开始补帧";
     }
-    caption(dialog, IDC_ROUTE, route);
-    caption(dialog, IDC_TARGET_LABEL, active ? L"生效补帧  ·  " + std::to_wstring(v.effectiveSize) + L"×" + std::to_wstring(v.effectiveSize) : L"生效补帧");
-    caption(dialog, IDC_TARGET, active ? std::to_wstring(v.effectiveFps) + L" FPS" : L"—");
+    caption(dialog, IDC_ROUTE, detail);
+    int marker = active ? v.effectiveSize : v.size;
+    caption(dialog, IDC_TARGET_LABEL,
+            std::wstring(active ? L"生效帧率" : L"目标帧率") + L"  ·  " + std::to_wstring(marker) + L"×" +
+                std::to_wstring(marker));
+    caption(dialog, IDC_TARGET, std::to_wstring(active ? v.effectiveFps : v.fps) + L" FPS");
     refreshRate();
-    caption(dialog, IDC_MEASURE, v.measuring ? L"测量中…" : L"测量像素变化");
+    for (int i = 0; i < 3; ++i) {
+        checked(dialog, IDC_MODE_AUTO + i, i == static_cast<int>(v.mode));
+    }
+    for (int i = 0; i < 4; ++i) {
+        checked(dialog, IDC_FPS_15 + i, markerRates[i] == v.fps);
+        checked(dialog, IDC_SIZE_ONE + i, markerSizes[i] == v.size);
+    }
+    displayOptions = displayChoices(v.screens, v.device);
+    selectedDisplay = v.device;
+    auto selection = std::find_if(displayOptions.begin(), displayOptions.end(),
+                                  [&](const DisplayChoice& opt) { return opt.name == v.device; });
+    caption(dialog, IDC_DISPLAY, selection->label);
+    auto monitor = selectDisplay(v.screens, v.device);
+    caption(dialog, IDC_MONITOR_TEXT, monitor ? screenLabel(*monitor) : L"所选显示器已离线");
+    caption(dialog, IDC_MEASURE, v.measuring ? L"测量中…" : L"测量像素");
     EnableWindow(GetDlgItem(dialog, IDC_MEASURE), active && !v.measuring);
-    caption(dialog, IDC_RESULT, !v.measured.empty() ? v.measured : v.measuring ? L"正在采样，约 6 秒" :
-        active ? L"采样时间 6 秒" : L"开始补帧后可测量");
+    caption(dialog, IDC_RESULT,
+            !v.measured.empty() ? v.measured
+            : v.measuring       ? L"正在采样，约 6 秒"
+            : active            ? L"像素变化测量耗时 6 秒"
+                                : L"补帧开始后可测量像素变化");
     ShowWindow(GetDlgItem(dialog, IDC_SAVER), !settings && availableSaver ? SW_SHOW : SW_HIDE);
-    CheckDlgButton(dialog, IDC_SAVER, v.policy == Traffic::LimitedRelay ? BST_CHECKED : BST_UNCHECKED);
-    selectIndex(dialog, IDC_MODE, static_cast<int>(v.mode));
-    selectIndex(dialog, IDC_PIXEL_SIZE, static_cast<int>(std::find(std::begin(markerSizes), std::end(markerSizes), v.size)-std::begin(markerSizes)));
-    selectIndex(dialog, IDC_FPS, static_cast<int>(std::find(std::begin(markerRates), std::end(markerRates), v.fps)-std::begin(markerRates)));
-    std::vector<std::wstring> names{L""}, labels{L"跟随主显示器"};
-    for (const auto& screen : v.screens) { names.push_back(screen.name); labels.push_back(monitorLabel(screen)); }
-    if (std::find(names.begin(), names.end(), v.device) == names.end()) {
-        names.push_back(v.device);
-        labels.push_back(v.device + L"（离线）");
-    }
-    if (names != displayNames || labels != displayLabels) {
-        SendDlgItemMessageW(dialog, IDC_DISPLAY, CB_RESETCONTENT, 0, 0);
-        for (const auto& label : labels) add(dialog, IDC_DISPLAY, label);
-        displayNames = std::move(names);
-        displayLabels = std::move(labels);
-    }
-    selectIndex(dialog, IDC_DISPLAY, static_cast<int>(std::find(displayNames.begin(), displayNames.end(), v.device)-displayNames.begin()));
+    checked(dialog, IDC_SAVER, v.policy == Traffic::LimitedRelay);
     caption(dialog, IDC_STARTUP, v.installed ? L"登录 Windows 时启动" : L"登录 Windows 时启动（安装版可用）");
     EnableWindow(GetDlgItem(dialog, IDC_STARTUP), v.installed);
-    CheckDlgButton(dialog, IDC_STARTUP, v.startup ? BST_CHECKED : BST_UNCHECKED);
+    checked(dialog, IDC_STARTUP, v.startup);
     EnableWindow(GetDlgItem(dialog, IDC_UPDATE), !v.updating);
-    caption(dialog, IDC_UPDATE, v.updating ? L"正在访问 GitHub…" : L"检查 GitHub 更新");
+    caption(dialog, IDC_UPDATE, v.updating ? L"正在检查…" : L"检查更新");
     caption(dialog, IDC_FEEDBACK, v.notice);
-    if (previousActive != active) InvalidateRect(dialog, nullptr, FALSE);
     timer();
 }
-void Panel::selectControl(int id) {
-    PanelChoice choice{id};
-    int index = static_cast<int>(SendDlgItemMessageW(dialog, id, CB_GETCURSEL, 0, 0));
-    if (index < 0) return;
-    if (id == IDC_MODE && index < 3) choice.value = index;
-    else if (id == IDC_PIXEL_SIZE && index < static_cast<int>(std::size(markerSizes))) choice.value = markerSizes[index];
-    else if (id == IDC_FPS && index < static_cast<int>(std::size(markerRates))) choice.value = markerRates[index];
-    else if (id == IDC_DISPLAY && static_cast<size_t>(index) < displayNames.size()) choice.device = displayNames[index];
-    else return;
-    change(choice);
+void Panel::chooseDisplay() {
+    const auto offered = displayOptions;
+    auto menu = CreatePopupMenu();
+    if (!menu) {
+        return;
+    }
+    for (size_t i = 0; i < offered.size(); ++i) {
+        menuChoice(menu, 1 + static_cast<UINT>(i), offered[i].label, offered[i].name == selectedDisplay);
+    }
+    RECT rc{};
+    GetWindowRect(GetDlgItem(dialog, IDC_DISPLAY), &rc);
+    const auto picked =
+        TrackPopupMenuEx(menu, TPM_RETURNCMD | TPM_NONOTIFY | TPM_LEFTALIGN, rc.left, rc.bottom, dialog, nullptr);
+    DestroyMenu(menu);
+    if (picked > 0 && static_cast<size_t>(picked) <= offered.size()) {
+        change({IDC_DISPLAY, 0, offered[picked - 1].name});
+    }
 }
 INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_INITDIALOG: {
-        const auto title = L"AirHand Frame Keeper v" + std::wstring(updates::version);
-        SetWindowTextW(dialog, title.c_str());
+        auto windowTitle = L"AirHand Frame Keeper v" + std::wstring(updates::version);
+        SetWindowTextW(dialog, windowTitle.c_str());
         caption(dialog, IDC_VERSION, L"v" + std::wstring(updates::version));
         auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
         SendMessageW(dialog, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
         SendMessageW(dialog, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
-        for (auto mode : {L"随远控会话自动启停", L"手动持续启用", L"暂停"}) add(dialog, IDC_MODE, mode);
-        for (int fps : markerRates) add(dialog, IDC_FPS, std::to_wstring(fps) + L" FPS");
-        for (int size : markerSizes) add(dialog, IDC_PIXEL_SIZE, std::to_wstring(size) + L" × " + std::to_wstring(size));
+        for (int id : actionIds) {
+            SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, id, reinterpret_cast<DWORD_PTR>(this));
+        }
         palette();
         fonts();
         selectPage(settings);
@@ -265,13 +552,30 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_COMMAND: {
         const int id = LOWORD(wp);
-        if (id == IDCANCEL) { DestroyWindow(dialog); return TRUE; }
-        if (HIWORD(wp) == CBN_SELCHANGE) { selectControl(id); return TRUE; }
-        if (HIWORD(wp) != BN_CLICKED) break;
-        if (id == IDC_OVERVIEW || id == IDC_SETTINGS) selectPage(id == IDC_SETTINGS);
-        else if (id == IDC_MEASURE || id == IDC_UPDATE) change({id});
-        else if (id == IDC_STARTUP || id == IDC_SAVER) change({id, IsDlgButtonChecked(dialog, id) == BST_CHECKED, {}, group});
-        else break;
+        if (id == IDCANCEL) {
+            DestroyWindow(dialog);
+            return TRUE;
+        }
+        if (HIWORD(wp) != BN_CLICKED) {
+            break;
+        }
+        if (id == IDC_OVERVIEW || id == IDC_SETTINGS) {
+            selectPage(id == IDC_SETTINGS);
+        } else if (id == IDC_DISPLAY) {
+            chooseDisplay();
+        } else if (id >= IDC_MODE_AUTO && id <= IDC_MODE_PAUSED) {
+            change({IDC_MODE, id - IDC_MODE_AUTO});
+        } else if (id >= IDC_FPS_15 && id <= IDC_FPS_120) {
+            change({IDC_FPS, markerRates[id - IDC_FPS_15]});
+        } else if (id >= IDC_SIZE_ONE && id <= IDC_SIZE_SIXTEEN) {
+            change({IDC_PIXEL_SIZE, markerSizes[id - IDC_SIZE_ONE]});
+        } else if (id == IDC_MEASURE || id == IDC_UPDATE) {
+            change({id});
+        } else if (id == IDC_STARTUP || id == IDC_SAVER) {
+            change({id, IsDlgButtonChecked(dialog, id) == BST_CHECKED, {}, group});
+        } else {
+            break;
+        }
         return TRUE;
     }
     case WM_PAINT: {
@@ -281,37 +585,66 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         EndPaint(dialog, &p);
         return TRUE;
     }
-    case WM_ERASEBKGND: paint(reinterpret_cast<HDC>(wp)); return TRUE;
-    case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLORBTN: {
+    case WM_ERASEBKGND:
+    case WM_PRINTCLIENT:
+        paint(reinterpret_cast<HDC>(wp));
+        return TRUE;
+    case WM_CTLCOLORSTATIC: {
         const int id = GetDlgCtrlID(reinterpret_cast<HWND>(lp));
-        const bool rail = id == IDC_BRAND || id == IDC_VERSION;
-        const bool secondary = id == IDC_VERSION || id == IDC_ROUTE || id == IDC_RESULT || id == IDC_RATE_LABEL || id == IDC_TARGET_LABEL;
+        const auto t = theme(dark, highContrast);
+        const bool card = id >= IDC_STATE && id <= IDC_RATE;
+        const bool strong = id == IDC_STATE || id == IDC_TARGET || id == IDC_RATE;
+        const bool secondary = id == IDC_VERSION || id == IDC_RESULT || id == IDC_FEEDBACK;
+        const auto bg = card ? t.card : t.page, fg = card        ? (strong ? t.onCard : t.subCard)
+                                                     : secondary ? t.muted
+                                                                 : t.ink;
         auto dc = reinterpret_cast<HDC>(wp);
-        SetTextColor(dc, highContrast ? GetSysColor(COLOR_WINDOWTEXT) : secondary ? muted : ink);
-        SetBkColor(dc, background(rail));
-        SetDCBrushColor(dc, background(rail));
+        SetTextColor(dc, fg);
+        SetBkColor(dc, bg);
+        SetDCBrushColor(dc, bg);
         return reinterpret_cast<INT_PTR>(GetStockObject(DC_BRUSH));
     }
-    case WM_DRAWITEM: {
-        const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
-        if (item.CtlID != IDC_OVERVIEW && item.CtlID != IDC_SETTINGS) break;
-        navigation(item);
+    case WM_TIMER:
+        if (wp == 1) {
+            refreshRate();
+            return TRUE;
+        }
+        break;
+    case WM_SHOWWINDOW:
+    case WM_SIZE:
+        timer();
+        break;
+    case WM_ACTIVATE:
+        if (LOWORD(wp) != WA_INACTIVE) {
+            refresh();
+        }
+        break;
+    case WM_DPICHANGED:
+        PostMessageW(dialog, rebuildFonts, 0, 0);
+        break;
+    case rebuildFonts:
+        fonts();
         return TRUE;
-    }
-    case WM_TIMER: if (wp == 1) { refreshRate(); return TRUE; } break;
-    case WM_SHOWWINDOW: case WM_SIZE: timer(); break;
-    case WM_ACTIVATE: if (LOWORD(wp) != WA_INACTIVE) refresh(); break;
-    case WM_DPICHANGED: PostMessageW(dialog, rebuildFonts, 0, 0); break;
-    case rebuildFonts: fonts(); return TRUE;
-    case WM_SETTINGCHANGE: case WM_SYSCOLORCHANGE: palette(); InvalidateRect(dialog, nullptr, TRUE); break;
-    case WM_CLOSE: DestroyWindow(dialog); return TRUE;
+    case WM_SETTINGCHANGE:
+    case WM_SYSCOLORCHANGE:
+    case WM_THEMECHANGED:
+        palette();
+        refresh();
+        RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        break;
+    case WM_CLOSE:
+        DestroyWindow(dialog);
+        return TRUE;
     case WM_NCDESTROY:
         KillTimer(dialog, 1);
         clearFonts();
-        displayNames.clear();
-        displayLabels.clear();
+        displayOptions.clear();
+        hot = nullptr;
         dialog = nullptr;
+        if (graphicsToken) {
+            GdiplusShutdown(graphicsToken);
+            graphicsToken = 0;
+        }
         break;
     }
     return FALSE;
