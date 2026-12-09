@@ -1,16 +1,16 @@
 # AirHand Frame Keeper
 
-Windows 被控端的小型托盘工具。在 AirHand 远控静态桌面时，它在所选屏幕左上角持续改变一小块像素，让桌面复制能及时采到新画面，改善停顿后第一个字迟迟不回显的问题。默认只改变 **1×1 个物理像素，60 FPS**。这是独立的社区工具，适用于与官方 Issue #80 相似的现象。[问题背景](https://github.com/sqlpxc/airhand/issues/80)
+Windows 被控端的小型托盘工具。在 AirHand 远控静态桌面时，它在所选屏幕左上角持续改变一小块像素，让桌面复制能及时采到新画面，改善停顿后第一个字迟迟不回显的问题。默认以 **15 FPS** 更新 **1×1 个物理像素**。这是独立的社区工具，适用于与官方 Issue #80 相似的现象。[问题背景](https://github.com/sqlpxc/airhand/issues/80)
 
 [下载 Windows x64 版](https://github.com/Aak-Eliauk/airhand-frame-keeper/releases/latest) · [English](README.en.md)
 
 ## 安装
 
 1. 在 Releases 下载名称以 `windows-x64-setup.exe` 结尾的安装包，在 **AirHand 被控端**运行。适用于 Windows 10/11 x64，安装范围为当前用户。
-2. 保留默认勾选的“登录 Windows 时在系统托盘待命”。安装完成后，任务栏通知区域会出现一个小显示器图标，也可能在隐藏图标菜单里。
-3. 通过 AirHand 连接这台电脑。右击图标可查看当前补帧频率。最后一个桌面会话断开后，工具自动回到待命状态。会话自动启停已在 AirHand 0.4.3 的 Windows 服务版上验证。
+2. 在安装向导中选择是否随 Windows 登录启动，并在“选择安装位置”页选择当前账户可写的文件夹。安装完成后，任务栏通知区域会出现一个小显示器图标，也可能在隐藏图标菜单里。
+3. 通过 AirHand 连接这台电脑。右击图标可查看软件版本和当前补帧频率。最后一个桌面会话断开后，工具自动回到待命状态。会话自动启停已在 AirHand 0.4.3 的 Windows 服务版上验证。
 
-安装目录为 `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`。同一账户再次运行安装包即可升级，已有像素设置会保留。安装版可接管本会话内以原文件名运行的便携版，首次移交时导入它的尺寸、帧率和显示器选择。GitHub Releases 也提供单文件便携版 `AirHandFrameKeeper.exe`。直接运行便携版只在本次登录有效。
+默认目录为 `%LOCALAPPDATA%\Programs\AirHandFrameKeeper`。升级会沿用上次的目录和已保存的帧率。想换盘时，重新运行安装包并选择新目录即可，设置、登录启动项和快捷方式会随程序迁移。安装版可接管本会话内以原文件名运行的便携版，首次移交时导入它的尺寸、帧率和显示器选择。GitHub Releases 也提供单文件便携版 `AirHandFrameKeeper.exe`。直接运行便携版只在本次登录有效。
 
 ## 使用
 
@@ -19,7 +19,7 @@ Windows 被控端的小型托盘工具。在 AirHand 远控静态桌面时，它
 | 随桌面会话自动启停 | 当前有已认证的桌面控制端时刷新。纯终端连接保持待命。 |
 | 手动持续启用 / 暂停 | 随时启停补帧，方便对照打字回显。 |
 | 像素大小 | 1×1、4×4、8×8、16×16。可先用 1×1。 |
-| 目标帧率 | 30、60、120 FPS。若 30 FPS 已跟手，选它可减少采集与编码次数。 |
+| 目标帧率 | 15（默认）、30、60、120 FPS。如果 15 FPS 打字已经跟手，可以用它减少绘制和编码次数。 |
 | 显示器 | 默认跟随主屏。远控切屏时可手动选到正在采集的屏幕。 |
 | 测量此屏幕的像素变化 | 采样 6 秒，再次打开菜单可见 DXGI 实测值及提交频率。 |
 | 登录 Windows 时启动 | 安装版可以直接勾选或取消，立即保存。便携版通过安装包启用这一功能。 |
@@ -29,7 +29,7 @@ Windows 被控端的小型托盘工具。在 AirHand 远控静态桌面时，它
 
 **验证效果。** 在控制端打开同一个静态文本框，先“暂停”，停顿一两秒再敲一个字，然后切回自动模式重复。分别观察第一个字的回显和控制端状态栏的 FPS。托盘里的“提交”统计成功绘制，DXGI 测量统计本机实际采到的角落像素变化。60 Hz 输出上，即使每秒提交 120 次，实际可见变化一般也只有约 60 次。持续唤醒编码器会产生额外负载和流量，具体取决于显示器、编码器与其他画面内容。
 
-AirHand 作者免费开放了默认公共中转。为节省共享带宽，让大家都能流畅使用，经过这个中转时，工具会发出醒目提醒，并以 **1×1、最多 15 FPS** 继续补帧。其他中转也会自动降速并提醒流量消耗。需要时可在托盘勾选 **本次中转使用我的设置**，恢复原来的像素大小和帧率。重新连接后会再次自动降速。[作者说明](https://www.v2ex.com/t/1258609)
+为节省共享带宽，让大家都能流畅使用，只有确认媒体正经过作者的公共中转 `39.105.40.56:4433` 时，工具才会提醒并自动限制为 **1×1、最多 15 FPS**。路径未知、直连和其他中转均沿用所选帧率。其他中转会提醒流量消耗，可在托盘手动开启本次连接的省流量模式。[作者说明](https://www.v2ex.com/t/1258609)
 
 ## 更新和卸载
 
@@ -51,7 +51,7 @@ build.cmd setup
 build.cmd test
 ```
 
-前两条分别生成便携 EXE 和安装包。第三条运行离线测试，覆盖混合会话、64 位会话 ID、保守限流、更新代理回退和损坏下载拒绝。可另运行 `build\KeeperRegression.exe --network` 检查真实的公开 Release。NSIS 位于自定义目录时，将环境变量 `MAKENSIS` 指向 `makensis.exe`。发布页的 `SHA256SUMS.txt` 可用 `Get-FileHash -Algorithm SHA256` 核对下载。
+前两条分别生成便携 EXE 和安装包。第三条运行离线测试，覆盖混合会话、64 位会话 ID、官方中转识别与帧率限制、更新代理回退和损坏下载拒绝。可另运行 `build\KeeperRegression.exe --network` 检查真实的公开 Release。NSIS 位于自定义目录时，将环境变量 `MAKENSIS` 指向 `makensis.exe`。发布页的 `SHA256SUMS.txt` 可用 `Get-FileHash -Algorithm SHA256` 核对下载。
 
 ## 命令行
 
@@ -67,4 +67,4 @@ Start-Process .\AirHandFrameKeeper.exe -ArgumentList '--status','keeper-status.t
 Start-Process .\AirHandFrameKeeper.exe -ArgumentList '--probe','60','1','6','pixel-test.txt' -WindowStyle Hidden -Wait
 ```
 
-安装包支持 `/S` 静默安装、`/NOLAUNCH` 本次不启动和 `/NOSTARTUP` 取消登录启动。安装版 EXE 支持 `--startup on`、`--startup off` 和 `--startup status`，最后一个命令以退出码 0 表示已启用，1 表示已关闭。卸载程序支持 `/S`。软件按 [MIT 许可证](LICENSE) 发布。
+安装包支持 `/S` 静默安装、`/NOLAUNCH` 本次不启动和 `/NOSTARTUP` 取消登录启动。指定目录可用 `/D=D:\Apps\AirHand Frame Keeper`，放在最后一个参数，路径包含空格时也不加引号。安装版 EXE 支持 `--startup on`、`--startup off` 和 `--startup status`，最后一个命令以退出码 0 表示已启用，1 表示已关闭。卸载程序支持 `/S`。软件按 [MIT 许可证](LICENSE) 发布。

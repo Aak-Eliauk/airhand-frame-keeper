@@ -11,24 +11,28 @@ AllowSkipFiles off
 !include "WinVer.nsh"
 
 !define PRODUCT "AirHand Frame Keeper"
-!define VERSION "0.2.1"
+!define VERSION "0.2.2"
 !define APP "AirHandFrameKeeper.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirHandFrameKeeper"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define APPROVED "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 !define HOMEURL "https://github.com/Aak-Eliauk/airhand-frame-keeper"
-Name "${PRODUCT}"
+Name "${PRODUCT} ${VERSION}"
 OutFile "..\build\AirHandFrameKeeper-${VERSION}-windows-x64-setup.exe"
-InstallDir "$LOCALAPPDATA\Programs\AirHandFrameKeeper"
-VIProductVersion "0.2.1.0"
+; An empty default lets .onInit distinguish an explicit /D= from an ordinary upgrade.
+InstallDir ""
+VIProductVersion "0.2.2.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=1033 "LegalCopyright" "Copyright (c) 2026 AirHand Frame Keeper contributors"
 !define MUI_ICON "..\keeper.ico"
 !define MUI_UNICON "..\keeper.ico"
 !define MUI_COMPONENTSPAGE_NODESC
 !insertmacro MUI_PAGE_COMPONENTS
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE DirectoryLeave
+!insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -47,11 +51,19 @@ LangString CloseFirst ${LANG_ENGLISH} "Exit Frame Keeper from its tray icon, the
 LangString CloseFirst ${LANG_SIMPCHINESE} "请从托盘退出 Frame Keeper，再运行安装或卸载程序。"
 LangString Failed ${LANG_ENGLISH} "Setup could not update the Frame Keeper files or settings. Check the installation details."
 LangString Failed ${LANG_SIMPCHINESE} "未能更新 Frame Keeper 的文件或设置。请查看安装详情。"
+LangString InvalidFolder ${LANG_ENGLISH} "Choose a writable folder using an absolute path with a directory below the drive root."
+LangString InvalidFolder ${LANG_SIMPCHINESE} "请选择当前账户可写的文件夹，并使用包含子目录的完整路径。"
+LangString OccupiedFolder ${LANG_ENGLISH} "This folder already contains files with the same names as Frame Keeper's installation files. Choose another folder."
+LangString OccupiedFolder ${LANG_SIMPCHINESE} "该目录已有与安装文件同名的文件。请选择其他文件夹。"
+LangString MoveFailed ${LANG_ENGLISH} "Setup could not finish moving Frame Keeper. Close any programs using its files and run setup again."
+LangString MoveFailed ${LANG_SIMPCHINESE} "未能完成 Frame Keeper 的目录迁移。请关闭占用其文件的程序后重新运行安装包。"
+LangString WrongUninstaller ${LANG_ENGLISH} "Open the uninstaller in the registered installation folder or use Windows Installed apps."
+LangString WrongUninstaller ${LANG_SIMPCHINESE} "请从当前安装目录或 Windows 的“已安装的应用”运行卸载程序。"
+!include "paths.nsh"
 
 !macro setupContext
   SetShellVarContext current
   SetRegView 64
-  StrCpy $INSTDIR "$LOCALAPPDATA\Programs\AirHandFrameKeeper"
   System::Call 'kernel32::CreateMutexW(p 0, i 0, w "Local\AirHandFrameKeeper.Setup") p.r0 ?e'
   Pop $1
   ${If} $0 P= 0
@@ -64,22 +76,49 @@ LangString Failed ${LANG_SIMPCHINESE} "未能更新 Frame Keeper 的文件或设
 
 Section "$(AppTitle)" AppFiles
   SectionIn RO
+  Call CheckDestination
+  ${If} $PathProblem != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$PathProblem" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  ClearErrors
   SetOutPath "$INSTDIR"
+  IfErrors installFailed
+  GetTempFileName $0 "$INSTDIR"
+  IfErrors notWritable
+  Delete "$0"
+  IfErrors notWritable
+  ${If} $OldDir != ""
+  ${AndIf} $OldDir != $INSTDIR
+    Call BeginMove
+  ${EndIf}
   File "/oname=AirHandFrameKeeper.next.exe" "..\build\${APP}"
   ClearErrors
-  ExecWait '"$INSTDIR\AirHandFrameKeeper.next.exe" --prepare-upgrade' $2
+  ${If} $OldDir != ""
+  ${AndIf} $OldDir != $INSTDIR
+    ExecWait '"$OldDir\${APP}" --prepare-upgrade' $2
+  ${Else}
+    ExecWait '"$INSTDIR\AirHandFrameKeeper.next.exe" --prepare-upgrade' $2
+  ${EndIf}
   IfErrors closeFailed
   ${If} $2 != 0
   ${AndIf} $2 != 10
     Goto closeFailed
   ${EndIf}
+  ${If} $2 = 10
+    StrCpy $RestartOld "$OldDir"
+  ${EndIf}
+  ${If} $OldDir != ""
+  ${AndIf} $OldDir != $INSTDIR
+  ${AndIf} ${FileExists} "$OldDir\AirHandFrameKeeper.ini"
+    System::Call 'kernel32::CopyFileW(w "$OldDir\AirHandFrameKeeper.ini", w "$INSTDIR\AirHandFrameKeeper.ini", i 1) i.r0'
+    StrCmp $0 0 installFailed
+  ${EndIf}
   ; Replace on the same volume after the previous resident has exited.
   System::Call 'kernel32::MoveFileExW(w "$INSTDIR\AirHandFrameKeeper.next.exe", w "$INSTDIR\${APP}", i 9) i.r0'
   ${If} $0 = 0
     Delete "$INSTDIR\AirHandFrameKeeper.next.exe"
-    ${If} $2 = 10
-      Exec '"$INSTDIR\${APP}" --background'
-    ${EndIf}
     Goto installFailed
   ${EndIf}
   File "/oname=LICENSE.txt" "..\LICENSE"
@@ -88,20 +127,20 @@ Section "$(AppTitle)" AppFiles
   WriteRegStr HKCU "${ARP}" "DisplayName" "${PRODUCT}"
   WriteRegStr HKCU "${ARP}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${ARP}" "Publisher" "AirHand Frame Keeper contributors"
-  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${ARP}" "DisplayIcon" "$INSTDIR\${APP},0"
-  WriteRegStr HKCU "${ARP}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
-  WriteRegStr HKCU "${ARP}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
+  !insertmacro writePaths "$INSTDIR"
   WriteRegStr HKCU "${ARP}" "URLInfoAbout" "${HOMEURL}"
   WriteRegDWORD HKCU "${ARP}" "NoModify" 1
   WriteRegDWORD HKCU "${ARP}" "NoRepair" 1
-  CreateShortcut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\${APP}"
   IfErrors installFailed
   Goto done
 closeFailed:
   Delete "$INSTDIR\AirHandFrameKeeper.next.exe"
   MessageBox MB_OK|MB_ICONEXCLAMATION "$(CloseFirst)" /SD IDOK
   SetErrorLevel 3
+  Abort
+notWritable:
+  MessageBox MB_OK|MB_ICONSTOP "$(InvalidFolder)" /SD IDOK
+  SetErrorLevel 4
   Abort
 installFailed:
   MessageBox MB_OK|MB_ICONSTOP "$(Failed)" /SD IDOK
@@ -125,11 +164,25 @@ Section -Finish
     DeleteRegValue HKCU "${RUNKEY}" "AirHandFrameKeeper"
     DeleteRegValue HKCU "${APPROVED}" "AirHandFrameKeeper"
   ${EndIf}
+  ClearErrors
+  WriteRegStr HKCU "${ARP}" "InstallLocation" "$INSTDIR"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "$(Failed)" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  StrCpy $RestartOld ""
+  Call RecoverMove
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/NOLAUNCH" $1
   ${If} ${Errors}
     Exec '"$INSTDIR\${APP}" --adopt'
+  ${EndIf}
+  ${If} $PathProblem != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$PathProblem" /SD IDOK
+    SetErrorLevel 4
+    Abort
   ${EndIf}
 SectionEnd
 
@@ -141,8 +194,20 @@ Function .onInit
     Abort
   ${EndIf}
   !insertmacro setupContext
-  ReadRegStr $0 HKCU "${ARP}" "InstallLocation"
-  ${If} $0 == $INSTDIR
+  Call RecoverMove
+  ${If} $PathProblem != ""
+    MessageBox MB_OK|MB_ICONSTOP "$PathProblem" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  ReadRegStr $OldDir HKCU "${ARP}" "InstallLocation"
+  ${If} $INSTDIR == ""
+    StrCpy $INSTDIR "$OldDir"
+    ${If} $INSTDIR == ""
+      StrCpy $INSTDIR "$LOCALAPPDATA\Programs\AirHandFrameKeeper"
+    ${EndIf}
+  ${EndIf}
+  ${If} $OldDir != ""
     ReadRegStr $1 HKCU "${RUNKEY}" "AirHandFrameKeeper"
     ${If} $1 == ""
       !insertmacro UnselectSection ${Login}
@@ -161,6 +226,10 @@ Function .onInit
       System::Free $2
     ${EndIf}
   ${EndIf}
+  StrCpy $PreviousLogin 0
+  ${If} ${SectionIsSelected} ${Login}
+    StrCpy $PreviousLogin 1
+  ${EndIf}
   ${GetParameters} $0
   ClearErrors
   ${GetOptions} $0 "/NOSTARTUP" $1
@@ -169,8 +238,29 @@ Function .onInit
   ${EndIf}
 FunctionEnd
 
+Function .onInstFailed
+  SetOutPath "$TEMP"
+  Call RecoverMove
+  ${If} $RestartOld != ""
+    Exec '"$RestartOld\${APP}" --background'
+  ${EndIf}
+FunctionEnd
+
 Function un.onInit
   !insertmacro setupContext
+  ReadRegStr $OldDir HKCU "${ARP}" "InstallLocation"
+  GetFullPathName $INSTDIR "$INSTDIR"
+  ${If} $OldDir != $INSTDIR
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(WrongUninstaller)" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
+  Call un.RecoverMove
+  ${If} $PathProblem != ""
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$PathProblem" /SD IDOK
+    SetErrorLevel 4
+    Abort
+  ${EndIf}
 FunctionEnd
 
 Section "Uninstall"

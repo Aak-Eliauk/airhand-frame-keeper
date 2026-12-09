@@ -53,26 +53,35 @@ void routes() {
     require(mergeSnapshot(snapshot, changed), "replacement at same count starts new group");
     require(summarize(snapshot,true).direct == 0, "controller replaced at same count");
     require(!parseSnapshot("{").valid, "malformed snapshot");
-    require(trafficPolicy({}, false, false) == Traffic::Idle && trafficPolicy({}, true, false) == Traffic::LimitedUnknown, "missing status");
+    require(trafficPolicy({}, false, false) == Traffic::Idle && trafficPolicy({}, true, false) == Traffic::UnknownPath, "missing status");
     require(trafficPolicy({0}, true, false) == Traffic::Full && trafficPolicy({0}, false, false) == Traffic::Idle, "local vs automatic standby");
     require(trafficPolicy({2,2,0,Server::UpstreamDefault}, false, false) == Traffic::Full, "direct via default signaling");
-    require(trafficPolicy({2,1,0,Server::UpstreamDefault}, false, false) == Traffic::LimitedUnknown, "unresolved second controller");
+    require(trafficPolicy({2,1,0,Server::UpstreamDefault}, false, false) == Traffic::UnknownPath, "unresolved second controller");
+    auto serverAt = [&](std::string address) {
+        auto sample = input;
+        sample.replace(sample.find("example.invalid:88"), sizeof("example.invalid:88")-1, address);
+        return parseSnapshot(sample).server;
+    };
+    require(serverAt("39.105.40.56:4433") == Server::UpstreamDefault &&
+            serverAt("39.105.40.56:4434") == Server::Other &&
+            serverAt("39.105.40.57:4433") == Server::Other, "exact official relay endpoint");
     const HostView publicRelay{2,1,1,Server::UpstreamDefault,true,41};
     const HostView otherRelay{1,0,1,Server::Other,true,41};
     require(trafficPolicy(publicRelay, true, false, 41) == Traffic::PublicRelay, "public cap holds even with matching override");
-    require(trafficPolicy({1,0,1,Server::Unknown}, false, false) == Traffic::LimitedRelay, "unidentified relay defaults to reduced rate");
-    require(trafficPolicy(otherRelay, true, false) == Traffic::LimitedRelay, "other relay initially reduced");
-    require(trafficPolicy(otherRelay, false, false, 41) == Traffic::RestoredRelay, "restore for this connection");
-    require(trafficPolicy(otherRelay, false, false, 40) == Traffic::LimitedRelay, "old menu selection cannot restore a new group");
+    require(trafficPolicy({1,0,1,Server::Unknown}, false, false) == Traffic::OtherRelay, "unidentified relay keeps selected rate");
+    require(trafficPolicy(otherRelay, true, false) == Traffic::OtherRelay, "other relay initially unrestricted");
+    require(trafficPolicy(otherRelay, false, false, 41) == Traffic::LimitedRelay, "manual low rate for this connection");
+    require(trafficPolicy(otherRelay, false, false, 40) == Traffic::OtherRelay, "manual low rate expires on reconnect");
+    require(trafficPolicy({1,0,0,Server::UpstreamDefault,true,41}, false, false, 41) == Traffic::UnknownPath, "unknown media keeps selected rate even at official endpoint");
     require(trafficPolicy(otherRelay, false, true, 41) == Traffic::Idle, "explicit pause while restored");
     auto disconnected = parseSnapshot(R"({"host":{"controllers":[]}})");
     require(mergeSnapshot(snapshot, disconnected) && summarize(snapshot, false, 41).sessionGroup == 0, "disconnect invalidates override");
     require(mergeSnapshot(snapshot, parseSnapshot(input)) && summarize(snapshot, true, 42).sessionGroup == 42, "reconnect starts fresh");
-    for (auto limited : {Traffic::LimitedRelay, Traffic::PublicRelay, Traffic::LimitedUnknown}) {
+    for (auto limited : {Traffic::LimitedRelay, Traffic::PublicRelay}) {
         const auto marker = effectiveMarker(limited, 16, 120);
         require(marker.size == 1 && marker.fps == 15, "keep drawing at 15 FPS on relay");
     }
-    for (auto unrestricted : {Traffic::Full, Traffic::RestoredRelay}) {
+    for (auto unrestricted : {Traffic::Full, Traffic::UnknownPath, Traffic::OtherRelay}) {
         const auto marker = effectiveMarker(unrestricted, 8, 60);
         require(marker.size == 8 && marker.fps == 60, "restore saved size and FPS together");
     }

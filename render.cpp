@@ -2,7 +2,7 @@
 #include <algorithm>
 
 bool validSize(int n) { return n == 1 || n == 4 || n == 8 || n == 16; }
-bool validFps(int n) { return n == 30 || n == 60 || n == 120; }
+bool validFps(int n) { return n == defaultFps || n == 30 || n == 60 || n == 120; }
 int64_t ticks() { LARGE_INTEGER v; QueryPerformanceCounter(&v); return v.QuadPart; }
 int64_t frequency() {
     static const auto value = [] { LARGE_INTEGER v; QueryPerformanceFrequency(&v); return v.QuadPart; }();

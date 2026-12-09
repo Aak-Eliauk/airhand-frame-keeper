@@ -11,11 +11,12 @@
 namespace {
 constexpr wchar_t controlClass[] = L"AirHandFrameKeeper.Tray";
 constexpr wchar_t title[] = L"AirHand Frame Keeper";
+const std::wstring versionedTitle = std::wstring(title) + L" v" + updates::version;
 constexpr UINT trayMsg = WM_APP + 1, hostMsg = WM_APP + 2, measuredMsg = WM_APP + 3;
 constexpr UINT statusMsg = WM_APP + 4;
 constexpr UINT locateMsg = WM_APP + 5;
 enum class Mode { Auto, Manual, Paused };
-constexpr int sizes[]{1, 4, 8, 16}, rates[]{30, 60, 120};
+constexpr int sizes[]{1, 4, 8, 16}, rates[]{defaultFps, 30, 60, 120};
 
 std::wstring oneDecimal(double n) {
     wchar_t s[48];
@@ -58,9 +59,9 @@ class Tray {
 public:
     Tray(Renderer& renderer, HANDLE stopping) : draw(renderer), stop(stopping) {
         size = GetPrivateProfileIntW(L"pixel", L"size", 1, ini.c_str());
-        fps = GetPrivateProfileIntW(L"pixel", L"fps", 60, ini.c_str());
+        fps = GetPrivateProfileIntW(L"pixel", L"fps", defaultFps, ini.c_str());
         if (!validSize(size)) size = 1;
-        if (!validFps(fps)) fps = 60;
+        if (!validFps(fps)) fps = defaultFps;
         wchar_t name[64]{};
         GetPrivateProfileStringW(L"pixel", L"display", L"", name, ARRAYSIZE(name), ini.c_str());
         device = name;
@@ -111,7 +112,7 @@ private:
     HostView host, pendingHost;
     std::mutex hostMutex;
     Traffic policy{Traffic::Idle};
-    uint64_t restoredGroup{};
+    uint64_t lowTrafficGroup{};
     UpdateUI updater;
     const std::wstring ini{iniPath()};
     std::wstring device, measured, saveNotice;
@@ -135,9 +136,9 @@ private:
         if (mode == Mode::Paused) return L"已暂停";
         if (!hasDisplay) return L"所选显示器已离线";
         if (policy == Traffic::PublicRelay) return L"默认公共中转 · 补帧上限 15 FPS";
-        if (policy == Traffic::LimitedRelay) return L"中转 · 已自动降速";
-        if (policy == Traffic::RestoredRelay) return L"中转 · 本次使用我的设置";
-        if (policy == Traffic::LimitedUnknown) return L"视频路径未知 · 已限速";
+        if (policy == Traffic::LimitedRelay) return L"中转 · 已手动开启省流量";
+        if (policy == Traffic::OtherRelay) return L"中转 · 使用所选帧率";
+        if (policy == Traffic::UnknownPath) return L"媒体路径未知 · 使用所选帧率";
         if (host.desktops < 0) return L"等候 AirHand 被控端状态";
         if (!host.desktops) return mode == Mode::Manual ? L"本机手动测试" : L"等候桌面会话";
         return L"桌面视频直连";
@@ -157,7 +158,7 @@ private:
         icon.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         icon.hIcon = active && !draw.error ? onIcon : offIcon;
         if (!icon.hIcon) icon.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-        auto tip = std::wstring(title) + L"\n" + status();
+        auto tip = versionedTitle + L"\n" + status();
         if (active) tip += L" · " + std::to_wstring(effectiveSize) + L" px · " + std::to_wstring(effectiveFps) + L" FPS";
         wcsncpy_s(icon.szTip, tip.c_str(), _TRUNCATE);
         if (installed && Shell_NotifyIconW(NIM_MODIFY, &icon)) return;
@@ -175,7 +176,7 @@ private:
         auto d = selectDisplay(screens, device);
         hasDisplay = d != nullptr;
         const auto previous = policy;
-        policy = trafficPolicy(host, mode == Mode::Manual, mode == Mode::Paused, restoredGroup);
+        policy = trafficPolicy(host, mode == Mode::Manual, mode == Mode::Paused, lowTrafficGroup);
         const auto marker = hasDisplay ? effectiveMarker(policy, size, fps) : MarkerSettings{};
         active = marker.fps > 0;
         effectiveSize = marker.size;
@@ -184,16 +185,11 @@ private:
         draw.configure(plan);
         updateIcon();
         if (previous != policy || groupChanged) {
-            KillTimer(hwnd, 3);
             if (policy == Traffic::PublicRelay)
-                notice(L"你正在使用 AirHand 作者提供的公共中转。为节省共享带宽，让大家都能流畅使用，补帧已降至 1×1、15 FPS。",
-                       NIIF_WARNING, L"公共中转带宽共享 · 补帧已降速");
-            else if (policy == Traffic::LimitedRelay)
-                notice(L"中转会消耗两端和服务器的流量。已降至 1×1、15 FPS；需要时可在托盘勾选“本次中转使用我的设置”。");
-            else if (policy == Traffic::RestoredRelay && previous != Traffic::LimitedRelay)
-                notice(L"当前正在通过中转传输，并使用你为本次连接恢复的设置。可从托盘切回节省流量模式。");
-            else if (policy == Traffic::LimitedUnknown)
-                SetTimer(hwnd, 3, 4000, nullptr);
+                notice(L"媒体正在经过官方中转 39.105.40.56:4433。为节省共享带宽，让大家都能流畅使用，补帧上限为 1×1、15 FPS。",
+                       NIIF_WARNING, L"公共中转带宽共享 · 补帧上限 15 FPS");
+            else if (policy == Traffic::OtherRelay && previous != Traffic::LimitedRelay)
+                notice(L"当前使用中转，两端和服务器都会消耗流量。补帧沿用你的设置；需要时可在托盘开启“本次中转省流量”。");
         }
     }
     void measure() {
@@ -229,6 +225,7 @@ private:
     void menu(POINT anchor) {
         auto root = CreatePopupMenu();
         if (!root) return;
+        AppendMenuW(root, MF_GRAYED, 0, versionedTitle.c_str());
         AppendMenuW(root, MF_GRAYED, 0, status().c_str());
         if (host.desktops > 0) {
             auto detail = L"最近媒体路径：直连 " + std::to_wstring(host.direct) + L" / 中转 " +
@@ -252,8 +249,8 @@ private:
         item(root, 2, L"手动持续启用", mode == Mode::Manual);
         item(root, 3, L"暂停", mode == Mode::Paused);
         const auto offeredGroup = host.sessionGroup;
-        if (policy == Traffic::LimitedRelay || policy == Traffic::RestoredRelay)
-            item(root, 8, L"本次中转使用我的设置", policy == Traffic::RestoredRelay);
+        if (policy == Traffic::LimitedRelay || policy == Traffic::OtherRelay)
+            item(root, 8, L"本次中转省流量（15 FPS）", policy == Traffic::LimitedRelay);
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
         auto pixels = CreatePopupMenu(), speeds = CreatePopupMenu(), monitors = CreatePopupMenu();
         for (int s : sizes) item(pixels, 100 + s, std::to_wstring(s) + L" × " + std::to_wstring(s), size == s);
@@ -297,7 +294,7 @@ private:
             const auto previousGroup = host.sessionGroup;
             { std::lock_guard lock(hostMutex); host = pendingHost; }
             if (offeredGroup && offeredGroup == host.sessionGroup && host.relay && host.server != Server::UpstreamDefault)
-                restoredGroup = restoredGroup == offeredGroup ? 0 : offeredGroup;
+                lowTrafficGroup = lowTrafficGroup == offeredGroup ? 0 : offeredGroup;
             apply(previousGroup != host.sessionGroup);
             return;
         }
@@ -327,11 +324,6 @@ private:
         else if (msg == WM_DISPLAYCHANGE) apply();
         else if (msg == WM_TIMER && wp == 1) updateIcon();
         else if (msg == WM_TIMER && wp == 2) { if (cleanUpdateCache()) KillTimer(hwnd, 2); }
-        else if (msg == WM_TIMER && wp == 3) {
-            KillTimer(hwnd, 3);
-            if (policy == Traffic::LimitedUnknown)
-                notice(L"尚未观察到视频路径，可能经过中转。当前上限为 1×1、15 FPS；需要完全停止时请选择“暂停”。");
-        }
         else if (msg == restartMsg && restartMsg) { installed = false; updateIcon(); }
         else if (msg == trayMsg) {
             const auto event = LOWORD(lp);
@@ -366,7 +358,7 @@ int getStatus(const wchar_t* path) {
     const char* fields[]{"desktop_sessions", "mode_auto0_manual1_paused2", "visible",
                          "size", "target_fps", "submitted_tenths_hz", "direct", "relay",
                          "server_unknown0_default1_other2", "route_observer", "effective_size",
-                         "effective_fps", "policy_idle0_full1_unknown2_relay3_public4_restored5"};
+                         "effective_fps", "policy_idle0_full1_unknown2_manual_low3_public4_other5"};
     std::ostringstream data;
     for (size_t i = 0; i < ARRAYSIZE(fields); ++i) {
         DWORD_PTR v{};
