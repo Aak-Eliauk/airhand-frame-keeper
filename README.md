@@ -57,6 +57,8 @@ build.cmd test
 
 前两条分别生成便携 EXE 和安装包。第三条运行离线测试，覆盖混合会话、64 位会话 ID、官方中转识别与帧率限制、更新代理回退和损坏下载拒绝。可另运行 `build\KeeperRegression.exe --network` 检查真实的公开 Release。NSIS 位于自定义目录时，将环境变量 `MAKENSIS` 指向 `makensis.exe`。发布页的 `SHA256SUMS.txt` 可用 `Get-FileHash -Algorithm SHA256` 核对下载。
 
+在 Windows 桌面会话中运行 `build.cmd test-ui` 可验证读数刷新、选项同步和切页重绘。测试使用独立桌面，无需连接 AirHand。
+
 ## 命令行
 
 托盘已经运行时，此命令将状态写入指定文件。会话数为 -1 表示暂时无法读取被控端状态。报告文件请使用专用文件名。

@@ -42,7 +42,7 @@ private:
     Change change;
     const std::atomic<int>& rate;
     HWND dialog{}, hot{};
-    bool settings{}, active{}, availableSaver{}, highContrast{}, dark{};
+    bool settings{}, active{}, availableSaver{}, highContrast{}, dark{}, rateTimer{};
     COLORREF statusDot{};
     uint64_t group{};
     std::vector<DisplayChoice> displayOptions;
@@ -55,10 +55,11 @@ private:
     void selectPage(bool);
     void chooseDisplay();
     void refreshRate();
+    void refreshSettings(const PanelView&);
     void timer();
     void fonts();
     void clearFonts();
-    void palette();
+    bool palette(bool force);
     void paint(HDC);
     void button(HWND, HDC);
 };

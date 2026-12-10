@@ -117,15 +117,33 @@ void checked(HWND w, int id, bool value) {
         CheckDlgButton(w, id, state);
     }
 }
+// Applying the page layout must not expose the background between overlapping controls.
+void showOnPage(HWND dialog, int id, bool show) {
+    auto child = GetDlgItem(dialog, id);
+    if (((GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) != 0) != show) {
+        SetWindowPos(child, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOACTIVATE | SWP_NOREDRAW | (show ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+    }
+}
 constexpr int formIds[]{IDC_MODE_LABEL,    IDC_MODE_AUTO, IDC_MODE_MANUAL, IDC_MODE_PAUSED,
                         IDC_DISPLAY_LABEL, IDC_DISPLAY,   IDC_FPS_LABEL,   IDC_FPS_15,
                         IDC_FPS_30,        IDC_FPS_60,    IDC_FPS_120,     IDC_PIXEL_SIZE_LABEL,
                         IDC_SIZE_ONE,      IDC_SIZE_FOUR, IDC_SIZE_EIGHT,  IDC_SIZE_SIXTEEN,
                         IDC_STARTUP,       IDC_UPDATE,    IDC_FEEDBACK};
-constexpr int actionIds[]{IDC_OVERVIEW,     IDC_SETTINGS,    IDC_MEASURE,  IDC_SAVER,     IDC_MODE_AUTO,
-                          IDC_MODE_MANUAL,  IDC_MODE_PAUSED, IDC_DISPLAY,  IDC_FPS_15,    IDC_FPS_30,
-                          IDC_FPS_60,       IDC_FPS_120,     IDC_SIZE_ONE, IDC_SIZE_FOUR, IDC_SIZE_EIGHT,
-                          IDC_SIZE_SIXTEEN, IDC_STARTUP,     IDC_UPDATE};
+LRESULT CALLBACK textProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
+    if (msg == WM_SETTEXT) {
+        // The native text control otherwise paints synchronously inside WM_SETTEXT.
+        const auto result = DefWindowProcW(w, msg, wp, lp);
+        if (result) {
+            InvalidateRect(w, nullptr, FALSE);
+        }
+        return result;
+    }
+    if (msg == WM_NCDESTROY) {
+        RemoveWindowSubclass(w, textProc, id);
+    }
+    return DefSubclassProc(w, msg, wp, lp);
+}
 bool segment(int id) {
     return (id >= IDC_MODE_AUTO && id <= IDC_MODE_PAUSED) || (id >= IDC_FPS_15 && id <= IDC_FPS_120) ||
            (id >= IDC_SIZE_ONE && id <= IDC_SIZE_SIXTEEN);
@@ -231,7 +249,8 @@ void Panel::fonts() {
         }
     }
 }
-void Panel::palette() {
+bool Panel::palette(bool force) {
+    const bool wasDark = dark, wasHighContrast = highContrast;
     HIGHCONTRASTW pref{sizeof pref};
     highContrast =
         SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof pref, &pref, 0) && (pref.dwFlags & HCF_HIGHCONTRASTON);
@@ -239,10 +258,18 @@ void Panel::palette() {
     RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                  L"AppsUseLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &bytes);
     dark = !highContrast && !light;
+    if (!force && wasDark == dark && wasHighContrast == highContrast) {
+        return false;
+    }
     BOOL darkCaption = dark;
     DwmSetWindowAttribute(dialog, 20, &darkCaption, sizeof darkCaption);
+    return true;
 }
 void Panel::paint(HDC dc) {
+    RECT clip{};
+    if (GetClipBox(dc, &clip) == NULLREGION) {
+        return;
+    }
     auto t = theme(dark, highContrast);
     RECT client{};
     GetClientRect(dialog, &client);
@@ -407,10 +434,12 @@ void Panel::button(HWND w, HDC dc) {
     }
 }
 void Panel::timer() {
-    if (!settings && active && IsWindowVisible(dialog) && !IsIconic(dialog)) {
-        SetTimer(dialog, 1, 1000, nullptr);
-    } else {
+    const bool needed = !settings && active && IsWindowVisible(dialog) && !IsIconic(dialog);
+    if (needed && !rateTimer) {
+        rateTimer = SetTimer(dialog, 1, 1000, nullptr) != 0;
+    } else if (!needed && rateTimer) {
         KillTimer(dialog, 1);
+        rateTimer = false;
     }
 }
 void Panel::refreshRate() {
@@ -421,27 +450,29 @@ void Panel::refreshRate() {
 void Panel::selectPage(bool next) {
     settings = next;
     for (int id = IDC_STATE; id <= IDC_MONITOR_TEXT; ++id) {
-        ShowWindow(GetDlgItem(dialog, id), !settings && (id != IDC_SAVER || availableSaver) ? SW_SHOW : SW_HIDE);
+        showOnPage(dialog, id, !settings && (id != IDC_SAVER || availableSaver));
     }
     for (int id : formIds) {
-        ShowWindow(GetDlgItem(dialog, id), settings ? SW_SHOW : SW_HIDE);
+        showOnPage(dialog, id, settings);
     }
     caption(dialog, IDC_HEADING, settings ? L"补帧设置" : L"会话概览");
-    InvalidateRect(dialog, nullptr, TRUE);
-    for (int id : {IDC_OVERVIEW, IDC_SETTINGS}) {
-        InvalidateRect(GetDlgItem(dialog, id), nullptr, FALSE);
-    }
     refresh();
+    RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
 void Panel::refresh() {
     if (!dialog) {
         return;
     }
     const auto v = read();
-    const auto t = theme(dark, highContrast);
     active = v.active;
     availableSaver = v.policy == Traffic::OtherRelay || v.policy == Traffic::LimitedRelay;
     group = v.host.sessionGroup;
+    timer();
+    if (settings) {
+        refreshSettings(v);
+        return;
+    }
+    const auto t = theme(dark, highContrast);
     auto dot = v.renderError            ? (highContrast ? t.ink : RGB(242, 134, 122))
                : active                 ? t.live
                : v.mode == Mode::Paused ? t.subCard
@@ -483,6 +514,19 @@ void Panel::refresh() {
                 std::to_wstring(marker));
     caption(dialog, IDC_TARGET, std::to_wstring(active ? v.effectiveFps : v.fps) + L" FPS");
     refreshRate();
+    auto monitor = selectDisplay(v.screens, v.device);
+    caption(dialog, IDC_MONITOR_TEXT, monitor ? screenLabel(*monitor) : L"所选显示器已离线");
+    caption(dialog, IDC_MEASURE, v.measuring ? L"测量中…" : L"测量像素");
+    EnableWindow(GetDlgItem(dialog, IDC_MEASURE), active && !v.measuring);
+    caption(dialog, IDC_RESULT,
+            !v.measured.empty() ? v.measured
+            : v.measuring       ? L"正在采样，约 6 秒"
+            : active            ? L"像素变化测量耗时 6 秒"
+                                : L"补帧开始后可测量像素变化");
+    ShowWindow(GetDlgItem(dialog, IDC_SAVER), availableSaver ? SW_SHOWNA : SW_HIDE);
+    checked(dialog, IDC_SAVER, v.policy == Traffic::LimitedRelay);
+}
+void Panel::refreshSettings(const PanelView& v) {
     for (int i = 0; i < 3; ++i) {
         checked(dialog, IDC_MODE_AUTO + i, i == static_cast<int>(v.mode));
     }
@@ -495,24 +539,12 @@ void Panel::refresh() {
     auto selection = std::find_if(displayOptions.begin(), displayOptions.end(),
                                   [&](const DisplayChoice& opt) { return opt.name == v.device; });
     caption(dialog, IDC_DISPLAY, selection->label);
-    auto monitor = selectDisplay(v.screens, v.device);
-    caption(dialog, IDC_MONITOR_TEXT, monitor ? screenLabel(*monitor) : L"所选显示器已离线");
-    caption(dialog, IDC_MEASURE, v.measuring ? L"测量中…" : L"测量像素");
-    EnableWindow(GetDlgItem(dialog, IDC_MEASURE), active && !v.measuring);
-    caption(dialog, IDC_RESULT,
-            !v.measured.empty() ? v.measured
-            : v.measuring       ? L"正在采样，约 6 秒"
-            : active            ? L"像素变化测量耗时 6 秒"
-                                : L"补帧开始后可测量像素变化");
-    ShowWindow(GetDlgItem(dialog, IDC_SAVER), !settings && availableSaver ? SW_SHOW : SW_HIDE);
-    checked(dialog, IDC_SAVER, v.policy == Traffic::LimitedRelay);
     caption(dialog, IDC_STARTUP, v.installed ? L"登录 Windows 时启动" : L"登录 Windows 时启动（安装版可用）");
     EnableWindow(GetDlgItem(dialog, IDC_STARTUP), v.installed);
     checked(dialog, IDC_STARTUP, v.startup);
     EnableWindow(GetDlgItem(dialog, IDC_UPDATE), !v.updating);
     caption(dialog, IDC_UPDATE, v.updating ? L"正在检查…" : L"检查更新");
     caption(dialog, IDC_FEEDBACK, v.notice);
-    timer();
 }
 void Panel::chooseDisplay() {
     const auto offered = displayOptions;
@@ -541,10 +573,16 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         auto icon = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
         SendMessageW(dialog, WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
         SendMessageW(dialog, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(icon));
-        for (int id : actionIds) {
-            SetWindowSubclass(GetDlgItem(dialog, id), buttonProc, id, reinterpret_cast<DWORD_PTR>(this));
+        for (auto w = GetWindow(dialog, GW_CHILD); w; w = GetWindow(w, GW_HWNDNEXT)) {
+            wchar_t cls[32]{};
+            GetClassNameW(w, cls, ARRAYSIZE(cls));
+            if (!lstrcmpiW(cls, L"Button")) {
+                SetWindowSubclass(w, buttonProc, 1, reinterpret_cast<DWORD_PTR>(this));
+            } else if (!lstrcmpiW(cls, L"Static")) {
+                SetWindowSubclass(w, textProc, 1, 0);
+            }
         }
-        palette();
+        palette(true);
         fonts();
         selectPage(settings);
         SetFocus(GetDlgItem(dialog, settings ? IDC_SETTINGS : IDC_OVERVIEW));
@@ -560,7 +598,9 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
             break;
         }
         if (id == IDC_OVERVIEW || id == IDC_SETTINGS) {
-            selectPage(id == IDC_SETTINGS);
+            if (settings != (id == IDC_SETTINGS)) {
+                selectPage(id == IDC_SETTINGS);
+            }
         } else if (id == IDC_DISPLAY) {
             chooseDisplay();
         } else if (id >= IDC_MODE_AUTO && id <= IDC_MODE_PAUSED) {
@@ -578,6 +618,19 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         }
         return TRUE;
     }
+    case WM_NOTIFY: {
+        auto hdr = reinterpret_cast<NMHDR*>(lp);
+        DWORD_PTR buttonData{};
+        if (hdr && hdr->code == NM_CUSTOMDRAW && GetWindowSubclass(hdr->hwndFrom, buttonProc, 1, &buttonData)) {
+            const auto stage = reinterpret_cast<NMCUSTOMDRAW*>(lp)->dwDrawStage;
+            if (stage == CDDS_PREERASE || stage == CDDS_PREPAINT) {
+                // A native button may also try painting during state changes, outside WM_PAINT.
+                SetWindowLongPtrW(dialog, DWLP_MSGRESULT, CDRF_SKIPDEFAULT);
+                return TRUE;
+            }
+        }
+        break;
+    }
     case WM_PAINT: {
         PAINTSTRUCT p{};
         auto dc = BeginPaint(dialog, &p);
@@ -586,6 +639,9 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return TRUE;
     }
     case WM_ERASEBKGND:
+        // WM_PAINT covers the client area after the children have been arranged.
+        SetWindowLongPtrW(dialog, DWLP_MSGRESULT, 1);
+        return TRUE;
     case WM_PRINTCLIENT:
         paint(reinterpret_cast<HDC>(wp));
         return TRUE;
@@ -605,7 +661,7 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         return reinterpret_cast<INT_PTR>(GetStockObject(DC_BRUSH));
     }
     case WM_TIMER:
-        if (wp == 1) {
+        if (wp == 1 && rateTimer) {
             refreshRate();
             return TRUE;
         }
@@ -628,15 +684,17 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
     case WM_SETTINGCHANGE:
     case WM_SYSCOLORCHANGE:
     case WM_THEMECHANGED:
-        palette();
-        refresh();
-        RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        if (palette(msg != WM_SETTINGCHANGE)) {
+            refresh();
+            RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
+        }
         break;
     case WM_CLOSE:
         DestroyWindow(dialog);
         return TRUE;
     case WM_NCDESTROY:
         KillTimer(dialog, 1);
+        rateTimer = false;
         clearFonts();
         displayOptions.clear();
         hot = nullptr;
