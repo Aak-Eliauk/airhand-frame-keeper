@@ -33,3 +33,5 @@ Use Visual Studio 2022 with Desktop development with C++ and a Windows SDK with 
 For unattended use the installer supports `/S`, `/NOLAUNCH`, `/NOSTARTUP`, `/DESKTOP` and `/NODESKTOP`. The last two opt in or out of the desktop shortcut. To choose a directory, pass `/D=D:\Apps\AirHand Frame Keeper` last, without quotes even when the path contains spaces. The uninstaller supports `/S`. Diagnostic command examples are in the [Chinese README](README.md#命令行). Source is available under the [MIT License](LICENSE).
 
 Run `build.cmd test` for the offline route, policy and update-integrity regressions, or additionally run `build\KeeperRegression.exe --network` against the live public release. The installed executable supports `--startup on`, `--startup off` and `--startup status` (exit 0 when enabled, 1 when disabled).
+
+From a Windows desktop session, run `build.cmd test-ui` to check rate updates, selection changes and page repaints on a private test desktop. The test runs independently of AirHand.

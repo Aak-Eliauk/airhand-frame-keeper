@@ -4,7 +4,7 @@
 1 ICON "keeper.ico"
 IDD_KEEPER DIALOGEX 0, 0, 370, 215
 STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN
-EXSTYLE WS_EX_APPWINDOW
+EXSTYLE WS_EX_APPWINDOW | WS_EX_COMPOSITED
 CAPTION "AirHand Frame Keeper"
 FONT 9, "Microsoft YaHei UI", 400, 0, 1
 BEGIN
@@ -43,8 +43,8 @@ BEGIN
  LTEXT "", IDC_FEEDBACK, 62, 188, 211, 23
 END
 1 VERSIONINFO
- FILEVERSION 0,3,1,0
- PRODUCTVERSION 0,3,1,0
+ FILEVERSION 0,3,2,0
+ PRODUCTVERSION 0,3,2,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
  FILEFLAGS 0
  FILEOS VOS_NT_WINDOWS32
@@ -55,11 +55,11 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "FileDescription", "AirHand Frame Keeper"
-   VALUE "FileVersion", "0.3.1"
+   VALUE "FileVersion", "0.3.2"
    VALUE "InternalName", "AirHandFrameKeeper"
    VALUE "OriginalFilename", "AirHandFrameKeeper.exe"
    VALUE "ProductName", "AirHand Frame Keeper"
-   VALUE "ProductVersion", "0.3.1"
+   VALUE "ProductVersion", "0.3.2"
    VALUE "LegalCopyright", "Copyright (c) 2026 AirHand Frame Keeper contributors"
   END
  END
