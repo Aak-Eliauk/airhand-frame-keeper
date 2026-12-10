@@ -88,6 +88,27 @@ void routes() {
     require(effectiveMarker(Traffic::Idle, 1, 60).fps == 0, "idle draw plan");
     require(trafficPolicy({1,1}, true, true) == Traffic::Idle, "explicit pause");
 }
+void desktopPeriods() {
+    DesktopPeriods periods;
+    SessionSnapshot s{true, Server::Other, "test-server", {{7, MediaPath::Unknown}}};
+    const auto first = periods.observe(s);
+    require(first != 0 && periods.observe(s) == first, "first desktop period");
+    s.paths[9] = MediaPath::Direct;
+    require(periods.observe(s) == first, "second simultaneous controller");
+    s.paths.erase(7);
+    require(periods.observe(s) == first, "one controller remains");
+    require(periods.observe({}) == 0 && periods.observe(s) == first, "pipe loss during the same connection");
+    s.paths = {{11, MediaPath::Unknown}};
+    const auto second = periods.observe(s);
+    require(second != first, "replacement connection without an observed empty snapshot");
+    s.paths.clear();
+    require(periods.observe(s) == 0, "last controller disconnected");
+    s.paths[11] = MediaPath::Relay;
+    const auto third = periods.observe(s);
+    require(third != second, "subsequent connection reused the same session id");
+    s.identity = "different-server";
+    require(periods.observe(s) != third, "server changed with the same session id");
+}
 void updater() {
     require(parseTag(L"v0.10.0") > parseTag(L"v0.2.12") && !parseTag(L"v0.2.0/../bad") &&
             !parseTag(L"v0.2") && !parseTag(L"v0.02.0") && !parseTag(L"v1.0.0-beta"), "release version");
@@ -131,7 +152,7 @@ int network() {
 int main(int argc, char** argv) {
     try {
         winrt::init_apartment();
-        routes(); updater();
+        routes(); desktopPeriods(); updater();
         std::cout << "Route, policy, integrity and fallback regressions passed.\n";
         return argc == 2 && std::string_view(argv[1]) == "--network" ? network() : 0;
     } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

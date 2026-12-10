@@ -1,6 +1,7 @@
 #include "keeper.h"
 #include "lifecycle.h"
 #include "panel.h"
+#include "panel_tools.h"
 #include "update_ui.h"
 #include <shellapi.h>
 #include <algorithm>
@@ -114,7 +115,7 @@ private:
     HostView host, pendingHost;
     std::mutex hostMutex;
     Traffic policy{Traffic::Idle};
-    uint64_t lowTrafficGroup{};
+    uint64_t lowTrafficGroup{}, pausedPeriod{};
     UpdateUI updater;
     const std::wstring ini{iniPath()};
     std::wstring device, measured, saveNotice;
@@ -123,6 +124,7 @@ private:
     winrt::handle cancelProbe;
     Measurement lastResult;
     bool measuring{};
+    DisplayBadge badge;
     Panel panel;
 
     static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -135,6 +137,7 @@ private:
         return DefWindowProcW(w, msg, wp, lp);
     }
     std::wstring status() const {
+        if (pausedPeriod) return L"本次连接已暂停 · 结束后恢复原模式";
         if (draw.error) return L"绘制错误 " + std::to_wstring(draw.error.load());
         if (mode == Mode::Paused) return L"已暂停";
         if (!hasDisplay) return L"所选显示器已离线";
@@ -173,13 +176,14 @@ private:
         } else SetTimer(hwnd, 1, 3000, nullptr);
     }
     void apply(bool groupChanged = false) {
+        if (host.desktops >= 0 && host.desktopPeriod != pausedPeriod) pausedPeriod = 0;
         if (measuring) SetEvent(cancelProbe.get());
         measured.clear();
         screens = displays();
         auto d = selectDisplay(screens, device);
         hasDisplay = d != nullptr;
         const auto previous = policy;
-        policy = trafficPolicy(host, mode == Mode::Manual, mode == Mode::Paused, lowTrafficGroup);
+        policy = trafficPolicy(host, mode == Mode::Manual, mode == Mode::Paused || pausedPeriod != 0, lowTrafficGroup);
         const auto marker = hasDisplay ? effectiveMarker(policy, size, fps) : MarkerSettings{};
         active = marker.fps > 0;
         effectiveSize = marker.size;
@@ -226,6 +230,7 @@ private:
     PanelView panelView() const {
         PanelView v;
         v.mode = mode;
+        v.sessionPaused = pausedPeriod != 0;
         v.size = size;
         v.fps = fps;
         v.effectiveSize = effectiveSize;
@@ -250,6 +255,7 @@ private:
         if (!panel.open()) notice(L"无法打开主窗口。请重新运行 Frame Keeper。", NIIF_WARNING);
     }
     void setMode(Mode next) {
+        pausedPeriod = 0;
         if (next == Mode::Paused && mode != Mode::Paused) beforePause = mode;
         mode = next;
         apply();
@@ -262,6 +268,20 @@ private:
         case IDC_DISPLAY: device = c.device; save(L"display", device); break;
         case IDC_MEASURE: measure(); panel.refresh(); return;
         case IDC_UPDATE: updater.check(hwnd); panel.refresh(); return;
+        case IDC_IDENTIFY: {
+            const auto current = displays();
+            const auto d = selectDisplay(current, device);
+            saveNotice = !d ? L"所选显示器已离线" :
+                badge.show(panel.window(), *d, static_cast<size_t>(d - current.data()) + 1)
+                    ? L"已在所选显示器上显示编号，2 秒后关闭" : L"无法显示编号，请重试";
+            panel.refresh();
+            return;
+        }
+        case IDC_DIAGNOSTICS:
+            saveNotice = copyDiagnosticText(panel.window(), diagnosticSummary(panelView(), draw.tenthsHz.load()))
+                ? L"已将脱敏诊断信息复制到剪贴板" : L"无法写入剪贴板，请稍后重试";
+            panel.refresh();
+            return;
         case IDC_STARTUP:
             saveNotice = setLoginStartup(c.value != 0) ? L"" : L"登录启动设置未生效，请检查 Windows 的启动应用设置。";
             panel.refresh();
@@ -293,6 +313,7 @@ private:
             menuChoice(speeds, fpsBase + i, std::to_wstring(markerRates[i]) + L" FPS", markerRates[i] == fps);
         // A display can be disconnected while the shell's popup loop is active.
         const auto offered = displayChoices(screens, device);
+        const auto offeredPeriod = host.desktopPeriod, offeredPause = pausedPeriod;
         for (size_t i = 0; i < offered.size(); ++i)
             menuChoice(monitors, displayBase + static_cast<UINT>(i), offered[i].label, offered[i].name == device);
         AppendMenuW(root, MF_STRING, 1, L"打开主窗口");
@@ -301,6 +322,9 @@ private:
         AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(monitors), L"显示器");
         AppendMenuW(root, MF_POPUP, reinterpret_cast<UINT_PTR>(speeds), L"目标帧率");
         AppendMenuW(root, MF_SEPARATOR, 0, nullptr);
+        const bool canPauseSession = mode != Mode::Paused && (offeredPause || (host.desktops > 0 && offeredPeriod));
+        AppendMenuW(root, MF_STRING | (canPauseSession ? MF_ENABLED : MF_GRAYED), 4,
+                    offeredPause ? L"恢复本次连接补帧" : L"仅暂停本次连接");
         AppendMenuW(root, MF_STRING, 2, mode == Mode::Paused ? L"恢复补帧" : L"暂停补帧");
         AppendMenuW(root, MF_STRING, 3, L"退出 Frame Keeper");
         SetMenuDefaultItem(root, 1, FALSE);
@@ -313,6 +337,14 @@ private:
         if (choice == 1) { showPanel(); return; }
         Shell_NotifyIconW(NIM_SETFOCUS, &icon);
         if (choice == 2) setMode(mode == Mode::Paused ? beforePause : Mode::Paused);
+        else if (choice == 4 && canPauseSession) {
+            const auto previousGroup = host.sessionGroup;
+            { std::lock_guard lock(hostMutex); host = pendingHost; }
+            if (offeredPause && pausedPeriod == offeredPause) pausedPeriod = 0;
+            else if (!offeredPause && offeredPeriod && host.desktopPeriod == offeredPeriod &&
+                     host.desktops > 0 && mode != Mode::Paused) pausedPeriod = offeredPeriod;
+            apply(previousGroup != host.sessionGroup);
+        }
         else if (choice == 3) PostQuitMessage(0);
         else if (choice >= modeBase && choice < modeBase + std::size(modeNames))
             panelChoice({IDC_MODE, static_cast<int>(choice - modeBase)});
@@ -356,6 +388,7 @@ private:
             case 10: return effectiveSize;
             case 11: return effectiveFps;
             case 12: return static_cast<int>(policy);
+            case 13: return pausedPeriod != 0;
             }
             return 0;
         } else if (msg == WM_CLOSE || (msg == WM_ENDSESSION && wp)) PostQuitMessage(0);
@@ -370,7 +403,7 @@ int getStatus(const wchar_t* path) {
     const char* fields[]{"desktop_sessions", "mode_auto0_manual1_paused2", "visible",
                          "size", "target_fps", "submitted_tenths_hz", "direct", "relay",
                          "server_unknown0_default1_other2", "route_observer", "effective_size",
-                         "effective_fps", "policy_idle0_full1_unknown2_manual_low3_public4_other5"};
+                         "effective_fps", "policy_idle0_full1_unknown2_manual_low3_public4_other5", "paused_this_connection"};
     std::ostringstream data;
     for (size_t i = 0; i < ARRAYSIZE(fields); ++i) {
         DWORD_PTR v{};

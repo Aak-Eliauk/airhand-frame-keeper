@@ -1,4 +1,5 @@
 #include "../panel.h"
+#include "../panel_tools.h"
 #include <iostream>
 #include <stdexcept>
 
@@ -49,10 +50,18 @@ void testPanel() {
     view.active = view.hasDisplay = true;
     view.size = view.effectiveSize = 1;
     view.fps = view.effectiveFps = defaultFps;
-    view.screens.push_back({nullptr, {0, 0, 1920, 1080}, L"DISPLAY1", 60, true});
+    view.device = L"private-test-value";
+    view.status = view.measured = view.notice = view.device;
+    view.screens.push_back({nullptr, {0, 0, 1920, 1080}, view.device, 60, true});
+    view.host = {2, 1, 0, Server::Other, true, 999, 400};
+    auto info = diagnosticSummary(view, 151);
+    require(info.find(view.device) == info.npos && info.find(L"999") == info.npos &&
+            info.find(L"15.1 Hz") != info.npos && info.find(L"1920×1080") != info.npos &&
+            info.find(L"直连 1，中转 0，路径未知 1") != info.npos, "diagnostic summary fields");
     Paints counts;
     unsigned reads{};
-    Panel panel([&] { ++reads; return view; }, [](const PanelChoice&) {}, rate);
+    int action = 0;
+    Panel panel([&] { ++reads; return view; }, [&](const PanelChoice& c) { action = c.control; }, rate);
     require(panel.open(), "cannot open the panel");
     const auto w = panel.window();
     counts.rate = GetDlgItem(w, IDC_RATE);
@@ -81,6 +90,19 @@ void testPanel() {
     require(counts.ratePaints == 1 && !counts.otherPaints, "rate updates did not coalesce into one label paint");
 
     click(IDC_SETTINGS);
+    flush(w);
+    require(IsWindowVisible(GetDlgItem(w, IDC_IDENTIFY)) && IsWindowVisible(GetDlgItem(w, IDC_DIAGNOSTICS)),
+            "settings tools missing");
+    click(IDC_IDENTIFY);
+    require(action == IDC_IDENTIFY, "identify button did not dispatch");
+    click(IDC_DIAGNOSTICS);
+    require(action == IDC_DIAGNOSTICS, "diagnostics button did not dispatch");
+    view.hasDisplay = false;
+    panel.refresh();
+    require(!IsWindowEnabled(GetDlgItem(w, IDC_IDENTIFY)) && IsWindowEnabled(GetDlgItem(w, IDC_DIAGNOSTICS)),
+            "offline display tool states");
+    view.hasDisplay = true;
+    panel.refresh();
     flush(w);
     counts.hiddenWrites = counts.otherPaints = counts.ratePaints = 0;
     rate = 299;

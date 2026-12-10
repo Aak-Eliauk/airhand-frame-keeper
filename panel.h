@@ -13,7 +13,7 @@ void menuChoice(HMENU menu, UINT id, const std::wstring& label, bool checked);
 struct PanelView {
     Mode mode{};
     int size{}, fps{}, effectiveSize{}, effectiveFps{};
-    bool active{}, hasDisplay{}, renderError{}, measuring{}, updating{}, installed{}, startup{};
+    bool active{}, hasDisplay{}, renderError{}, measuring{}, updating{}, installed{}, startup{}, sessionPaused{};
     HostView host;
     Traffic policy{};
     std::wstring status, device, measured, notice;

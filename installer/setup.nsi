@@ -11,7 +11,7 @@ AllowSkipFiles off
 !include "WinVer.nsh"
 
 !define PRODUCT "AirHand Frame Keeper"
-!define VERSION "0.3.2"
+!define VERSION "0.4.0"
 !define APP "AirHandFrameKeeper.exe"
 !define ARP "Software\Microsoft\Windows\CurrentVersion\Uninstall\AirHandFrameKeeper"
 !define RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
@@ -21,7 +21,7 @@ Name "${PRODUCT} ${VERSION}"
 OutFile "..\build\AirHandFrameKeeper-${VERSION}-windows-x64-setup.exe"
 ; An empty default lets .onInit distinguish an explicit /D= from an ordinary upgrade.
 InstallDir ""
-VIProductVersion "0.3.2.0"
+VIProductVersion "0.4.0.0"
 VIAddVersionKey /LANG=1033 "ProductName" "${PRODUCT}"
 VIAddVersionKey /LANG=1033 "FileDescription" "${PRODUCT} Setup"
 VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"

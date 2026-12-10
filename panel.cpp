@@ -129,7 +129,7 @@ constexpr int formIds[]{IDC_MODE_LABEL,    IDC_MODE_AUTO, IDC_MODE_MANUAL, IDC_M
                         IDC_DISPLAY_LABEL, IDC_DISPLAY,   IDC_FPS_LABEL,   IDC_FPS_15,
                         IDC_FPS_30,        IDC_FPS_60,    IDC_FPS_120,     IDC_PIXEL_SIZE_LABEL,
                         IDC_SIZE_ONE,      IDC_SIZE_FOUR, IDC_SIZE_EIGHT,  IDC_SIZE_SIXTEEN,
-                        IDC_STARTUP,       IDC_UPDATE,    IDC_FEEDBACK};
+                        IDC_STARTUP,       IDC_UPDATE,    IDC_FEEDBACK,    IDC_IDENTIFY, IDC_DIAGNOSTICS};
 LRESULT CALLBACK textProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
     if (msg == WM_SETTEXT) {
         // The native text control otherwise paints synchronously inside WM_SETTEXT.
@@ -455,7 +455,7 @@ void Panel::selectPage(bool next) {
     for (int id : formIds) {
         showOnPage(dialog, id, settings);
     }
-    caption(dialog, IDC_HEADING, settings ? L"补帧设置" : L"会话概览");
+    caption(dialog, IDC_HEADING, settings ? L"工具设置" : L"会话概览");
     refresh();
     RedrawWindow(dialog, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN);
 }
@@ -475,7 +475,7 @@ void Panel::refresh() {
     const auto t = theme(dark, highContrast);
     auto dot = v.renderError            ? (highContrast ? t.ink : RGB(242, 134, 122))
                : active                 ? t.live
-               : v.mode == Mode::Paused ? t.subCard
+               : v.mode == Mode::Paused || v.sessionPaused ? t.subCard
                                         : t.idle;
     if (statusDot != dot) {
         statusDot = dot;
@@ -483,6 +483,7 @@ void Panel::refresh() {
         InvalidateRect(dialog, &area, FALSE);
     }
     auto state = v.renderError            ? L"绘制出错"
+                 : v.sessionPaused        ? L"本次连接已暂停"
                  : v.mode == Mode::Paused ? L"已暂停补帧"
                  : !v.hasDisplay          ? L"等待显示器"
                  : active                 ? L"正在补帧"
@@ -504,7 +505,7 @@ void Panel::refresh() {
         if (!v.host.observing) {
             detail += L"  ·  路径事件暂不可用";
         }
-    } else if (v.mode == Mode::Auto && v.hasDisplay && !v.renderError) {
+    } else if (v.mode == Mode::Auto && !v.sessionPaused && v.hasDisplay && !v.renderError) {
         detail = v.host.desktops < 0 ? L"正在等待被控端报告会话状态" : L"有桌面会话接入时自动开始补帧";
     }
     caption(dialog, IDC_ROUTE, detail);
@@ -539,6 +540,7 @@ void Panel::refreshSettings(const PanelView& v) {
     auto selection = std::find_if(displayOptions.begin(), displayOptions.end(),
                                   [&](const DisplayChoice& opt) { return opt.name == v.device; });
     caption(dialog, IDC_DISPLAY, selection->label);
+    EnableWindow(GetDlgItem(dialog, IDC_IDENTIFY), v.hasDisplay);
     caption(dialog, IDC_STARTUP, v.installed ? L"登录 Windows 时启动" : L"登录 Windows 时启动（安装版可用）");
     EnableWindow(GetDlgItem(dialog, IDC_STARTUP), v.installed);
     checked(dialog, IDC_STARTUP, v.startup);
@@ -609,7 +611,7 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
             change({IDC_FPS, markerRates[id - IDC_FPS_15]});
         } else if (id >= IDC_SIZE_ONE && id <= IDC_SIZE_SIXTEEN) {
             change({IDC_PIXEL_SIZE, markerSizes[id - IDC_SIZE_ONE]});
-        } else if (id == IDC_MEASURE || id == IDC_UPDATE) {
+        } else if (id == IDC_MEASURE || id == IDC_UPDATE || id == IDC_IDENTIFY || id == IDC_DIAGNOSTICS) {
             change({id});
         } else if (id == IDC_STARTUP || id == IDC_SAVER) {
             change({id, IsDlgButtonChecked(dialog, id) == BST_CHECKED, {}, group});

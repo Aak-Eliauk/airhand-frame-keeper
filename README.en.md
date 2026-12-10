@@ -1,6 +1,6 @@
 # AirHand Frame Keeper
 
-A lightweight Windows app for the **AirHand host**. A changing pixel in the upper-left corner of the captured monitor keeps Desktop Duplication producing frames while typing on an otherwise static desktop. The default is **one physical pixel at 15 updates per second**. This independent community project addresses the symptoms described in [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80).
+An independent community toolbox for the **AirHand Windows host**, with static-desktop frame keeping, monitor identification and local diagnostics. A changing pixel in the upper-left corner of the selected monitor improves typing feedback on a static desktop. The default is **one physical pixel at 15 updates per second**. [AirHand issue #80](https://github.com/sqlpxc/airhand/issues/80) · [Toolbox roadmap and privacy overlay experiments (Chinese)](ROADMAP.md)
 
 [Download for Windows x64](https://github.com/Aak-Eliauk/airhand-frame-keeper/releases/latest) · [简体中文](README.md)
 
@@ -17,6 +17,10 @@ Open **设置** (Settings) to change the mode, captured monitor, pixel size or t
 The small gray marker is click-through and does not activate on update. Settings are saved beside the executable in `AirHandFrameKeeper.ini`. Select the correct monitor after switching screens in AirHand.
 
 To conserve shared bandwidth, Frame Keeper warns and automatically limits painting to **1×1, up to 15 FPS** only when media is confirmed to be using the author's public relay at `39.105.40.56:4433`. Unknown paths, direct connections and other relays use your selected frame rate. Other relays show a traffic notice and offer an optional per-connection bandwidth saver. [Author’s note](https://www.v2ex.com/t/1258609)
+
+Right-click the tray icon and choose **仅暂停本次连接** to pause the marker for the current connection. Simultaneous controllers share the marker. After the last one leaves, the previous mode resumes. The same menu also lets you resume early.
+
+Under **设置**, **识别显示器** shows the selected display number for two seconds while preserving input focus. **复制诊断信息** copies the toolbox version, operating mode, display dimensions, frame rates and connection counts by route. The summary uses fixed labels and numeric fields. Any clipboard synchronization already enabled on the machine may also sync this text.
 
 ## Upgrade or remove
 
