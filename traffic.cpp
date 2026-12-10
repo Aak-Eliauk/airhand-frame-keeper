@@ -132,10 +132,25 @@ bool mergeSnapshot(SessionSnapshot& current, SessionSnapshot next) {
     current = std::move(next);
     return !sameGroup;
 }
-HostView summarize(const SessionSnapshot& snapshot, bool observing, uint64_t sessionGroup) {
+uint64_t DesktopPeriods::observe(const SessionSnapshot& next) {
+    if (!next.valid) return 0;
+    if (next.paths.empty()) {
+        controllers.clear();
+        return 0;
+    }
+    if (server != next.identity || std::none_of(controllers.begin(), controllers.end(),
+            [&](uint64_t id) { return next.paths.contains(id); })) {
+        ++sequence;
+    }
+    server = next.identity;
+    controllers.clear();
+    for (const auto& entry : next.paths) controllers.push_back(entry.first);
+    return sequence;
+}
+HostView summarize(const SessionSnapshot& snapshot, bool observing, uint64_t sessionGroup, uint64_t desktopPeriod) {
     if (!snapshot.valid) return {};
     HostView v{static_cast<int>(snapshot.paths.size()), 0, 0, snapshot.server, observing,
-               snapshot.paths.empty() ? 0 : sessionGroup};
+               snapshot.paths.empty() ? 0 : sessionGroup, snapshot.paths.empty() ? 0 : desktopPeriod};
     if (observing) for (const auto& entry : snapshot.paths) {
         v.direct += entry.second == MediaPath::Direct;
         v.relay += entry.second == MediaPath::Relay;
