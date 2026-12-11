@@ -1,6 +1,7 @@
 #pragma once
 #include "keeper.h"
 #include "panel_ids.h"
+#include "privacy.h"
 #include <commctrl.h>
 
 enum class Mode { Auto, Manual, Paused };
@@ -17,6 +18,10 @@ struct PanelView {
     HostView host;
     Traffic policy{};
     std::wstring status, device, measured, notice;
+    PrivacyState privacyState{PrivacyState::Off};
+    bool customImage{}, guardLocalInput{true}, hideCursor{};
+    std::wstring privacyName;
+    std::shared_ptr<const PrivacyImage> thumbnail;
     std::vector<Display> screens;
 };
 
@@ -42,6 +47,8 @@ private:
     Change change;
     const std::atomic<int>& rate;
     HWND dialog{}, hot{};
+    std::shared_ptr<const PrivacyImage> thumbnail;
+    bool missingThumbnail{};
     bool settings{}, active{}, availableSaver{}, highContrast{}, dark{}, rateTimer{};
     COLORREF statusDot{};
     uint64_t group{};

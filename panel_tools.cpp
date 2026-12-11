@@ -4,6 +4,19 @@
 
 namespace {
 constexpr wchar_t badgeClass[] = L"AirHandFrameKeeper.DisplayBadge";
+constexpr wchar_t privacyNoticeClass[] = L"AirHandFrameKeeper.PrivacyExitNotice";
+constexpr wchar_t privacyTitle[] = L"隐私屏保已关闭";
+
+void drawPopupText(HDC dc, HWND window, const wchar_t* text, RECT area, int points, int weight,
+                   COLORREF color, UINT alignment) {
+    auto font = CreateFontW(-MulDiv(points, GetDpiForWindow(window), 72), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
+    auto old = SelectObject(dc, font ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
+    SetTextColor(dc, color);
+    DrawTextW(dc, text, -1, &area, alignment | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, old);
+    if (font) DeleteObject(font);
+}
 
 std::wstring identifyLabel(const std::wstring& device, size_t ordinal) {
     const auto pos = device.rfind(L"DISPLAY");
@@ -70,40 +83,71 @@ bool copyDiagnosticText(HWND owner, const std::wstring& text) {
     return copied;
 }
 
-DisplayBadge::~DisplayBadge() {
-    if (window) DestroyWindow(window);
+void DesktopPopups::clear() {
+    while (!windows.empty()) {
+        auto w = windows.back();
+        windows.pop_back();
+        DestroyWindow(w);
+    }
 }
-bool DisplayBadge::show(HWND owner, const Display& d, size_t ordinal) {
+bool DesktopPopups::identify(HWND owner, const Display& screen, size_t ordinal) {
+    clear();
+    detail.clear();
+    return show(owner, screen.bounds, identifyLabel(screen.name, ordinal));
+}
+bool DesktopPopups::privacyClosed(HWND owner, const std::vector<Display>& screens, const std::wstring& reason) {
+    clear();
+    detail = reason;
+    const auto title = std::wstring(privacyTitle) + L" · " + detail;
+    std::vector<RECT> covered;
+    bool allShown = true;
+    for (const auto& d : screens) {
+        if (IsRectEmpty(&d.bounds) || std::any_of(covered.begin(), covered.end(),
+                [&](const RECT& r) { return EqualRect(&r, &d.bounds); })) continue;
+        MONITORINFO monitor{sizeof monitor};
+        RECT area = d.bounds, work{};
+        if (d.monitor && GetMonitorInfoW(d.monitor, &monitor) && IntersectRect(&work, &area, &monitor.rcWork)) area = work;
+        if (show(owner, area, title)) covered.push_back(d.bounds);
+        else allShown = false;
+    }
+    return !covered.empty() && allShown;
+}
+bool DesktopPopups::show(HWND owner, const RECT& area, const std::wstring& title) {
     if (!owner) return false;
-    if (window) DestroyWindow(window);
+    const bool notice = !detail.empty();
     auto instance = GetModuleHandleW(nullptr);
     WNDCLASSW cls{};
     cls.hInstance = instance;
-    cls.lpszClassName = badgeClass;
+    cls.lpszClassName = notice ? privacyNoticeClass : badgeClass;
     cls.lpfnWndProc = proc;
     if (!RegisterClassW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
-    const auto& r = d.bounds;
-    const int x = r.left + (r.right - r.left) / 2, y = r.top + (r.bottom - r.top) / 2;
+    const int availableWidth = area.right - area.left, availableHeight = area.bottom - area.top;
+    const int x = area.left + availableWidth / 2, y = area.top + availableHeight / 2;
     auto w = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-            badgeClass, identifyLabel(d.name, ordinal).c_str(), WS_POPUP, x, y, 1, 1, owner, nullptr, instance, this);
+            cls.lpszClassName, title.c_str(), WS_POPUP, x, y, 1, 1, owner, nullptr, instance, this);
     if (!w) return false;
-    const auto dpi = GetDpiForWindow(w);
-    const int width = (std::min)(int(r.right - r.left), MulDiv(172, dpi, 96));
-    const int height = (std::min)(int(r.bottom - r.top), MulDiv(64, dpi, 96));
-    if (!SetLayeredWindowAttributes(w, 0, 246, LWA_ALPHA) || !SetTimer(w, 1, 2000, nullptr) ||
-        !SetWindowPos(w, HWND_TOPMOST, x - width / 2, y - height / 2, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
+    windows.push_back(w);
+    auto px = [dpi = GetDpiForWindow(w)](int n) { return MulDiv(n, dpi, 96); };
+    const int width = (std::min)(availableWidth, px(notice ? 292 : 172));
+    const int height = (std::min)(availableHeight, px(notice ? 76 : 64));
+    const int left = notice ? area.right - width - (std::min)(px(18), availableWidth - width) : x - width / 2;
+    const int top = notice ? area.top + (std::min)(px(18), availableHeight - height) : y - height / 2;
+    // A restoration notice belongs in the captured desktop. Capture exclusion is confined to the privacy screen.
+    if (!SetLayeredWindowAttributes(w, 0, notice ? 255 : 246, LWA_ALPHA) ||
+        !SetTimer(w, 1, notice ? privacyNoticeMs : 2000, nullptr) ||
+        !SetWindowPos(w, HWND_TOPMOST, left, top, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW)) {
         DestroyWindow(w);
         return false;
     }
+    UpdateWindow(w);
     return true;
 }
-LRESULT CALLBACK DisplayBadge::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    auto self = reinterpret_cast<DisplayBadge*>(GetWindowLongPtrW(w, GWLP_USERDATA));
+LRESULT CALLBACK DesktopPopups::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    auto self = reinterpret_cast<DesktopPopups*>(GetWindowLongPtrW(w, GWLP_USERDATA));
     switch (msg) {
     case WM_NCCREATE:
-        self = static_cast<DisplayBadge*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
+        self = static_cast<DesktopPopups*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);
         SetWindowLongPtrW(w, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(self));
-        self->window = w;
         break;
     case WM_NCHITTEST: return HTTRANSPARENT;
     case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
@@ -116,15 +160,17 @@ LRESULT CALLBACK DisplayBadge::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         SetDCBrushColor(dc, RGB(35, 43, 40));
         FillRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
         SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(246, 249, 247));
-        auto font = CreateFontW(-MulDiv(17, GetDpiForWindow(w), 72), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Microsoft YaHei UI");
-        auto old = SelectObject(dc, font ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
-        wchar_t text[64]{};
-        GetWindowTextW(w, text, ARRAYSIZE(text));
-        DrawTextW(dc, text, -1, &rect, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-        SelectObject(dc, old);
-        if (font) DeleteObject(font);
+        if (self && !self->detail.empty()) {
+            auto px = [dpi = GetDpiForWindow(w)](int n) { return MulDiv(n, dpi, 96); };
+            RECT heading{px(17), px(8), rect.right - px(12), px(41)};
+            RECT body{heading.left, heading.bottom, heading.right, rect.bottom - px(9)};
+            drawPopupText(dc, w, privacyTitle, heading, 13, FW_SEMIBOLD, RGB(246,249,247), DT_LEFT);
+            drawPopupText(dc, w, self->detail.c_str(), body, 10, FW_NORMAL, RGB(205,219,211), DT_LEFT);
+        } else {
+            wchar_t label[64]{};
+            GetWindowTextW(w, label, ARRAYSIZE(label));
+            drawPopupText(dc, w, label, rect, 17, FW_SEMIBOLD, RGB(246,249,247), DT_CENTER);
+        }
         EndPaint(w, &ps);
         return 0;
     }
@@ -133,7 +179,7 @@ LRESULT CALLBACK DisplayBadge::proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         DestroyWindow(w);
         return 0;
     case WM_NCDESTROY:
-        if (self) self->window = nullptr;
+        if (self) std::erase(self->windows, w);
         break;
     }
     return DefWindowProcW(w, msg, wp, lp);
