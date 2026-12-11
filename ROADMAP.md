@@ -6,11 +6,11 @@ AirHand 0.4.3 的 Windows 防窥会启用虚拟显示器，再从活动显示配
 
 网易 UU 远程和 ToDesk 都展示了本地使用自定义隐私图片的交互。社区工具可以让用户从本机选一张 JPG 或 PNG，按比例铺在各个屏幕上，同时保留原分辨率、刷新率和窗口布局。[UU 远程公告](https://www.sina.cn/news/detail/5300679765919934.html) · [ToDesk 自定义隐私屏](https://www.todesk.com/helpcenter/questions-336.html)
 
-在一台 Windows 被控机的主屏做了单像素对照测试。使用一块 40×28 像素的普通桌面测试窗，屏上盖着洋红色。标准 DXGI 桌面复制和 AirHand 优先使用的 `DuplicateOutput1` 都先采到了洋红色。对遮罩窗口设置 `WDA_EXCLUDEFROMCAPTURE` 后，两条路径都采到了下层绿色，再把下层改成蓝色，两者都随之变蓝。撤销属性后又采到洋红色。检查范围是这台机器的主屏和普通桌面，尚缺真实控制端、多屏、HDR、显卡切换和显示器热插拔的端到端验证。[AirHand Windows 采集实现](https://github.com/sqlpxc/airhand/blob/v0.4.3/client/src-tauri/src/host/capture/dxgi.rs) · [Microsoft 捕获排除说明](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)
+在一台 Windows 被控机的主屏做了单像素对照测试。使用一块 40×28 像素的普通桌面测试窗，屏上盖着洋红色。标准 DXGI 桌面复制和 AirHand 优先使用的 `DuplicateOutput1` 都先采到了洋红色。对遮罩窗口设置 `WDA_EXCLUDEFROMCAPTURE` 后，两条路径都采到了下层绿色，再把下层改成蓝色，两者都随之变蓝。撤销属性后又采到洋红色。用预览版的自定义 PNG 遮住整个主屏后，`DuplicateOutput1` 也采到了下层两个颜色的变化，鼠标命中下层测试窗。多屏、HDR、显卡切换和显示器热插拔仍待端到端验证。[AirHand Windows 采集实现](https://github.com/sqlpxc/airhand/blob/v0.4.3/client/src-tauri/src/host/capture/dxgi.rs) · [Microsoft 捕获排除说明](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)
 
-排除遮罩窗口的属性从 Windows 10 2004 开始支持。更早的系统可能把该区域采成黑块。建议先做可退出的短时预览，让用户给每块屏幕确认远端效果，再启用本地 JPG 或 PNG。会话断开或工具退出时撤下遮罩。[Windows 版本说明](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)
+0.5.0 预览版已实现本地 JPG/PNG、设置页缩略图和五秒试显。用户确认控制端效果后，可通过托盘为本次连接开启遮罩，最后一台桌面控制端断开时自动恢复。捕获排除使用 Windows 10 2004 起支持的窗口属性。[Windows 版本说明](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowdisplayaffinity)
 
-普通桌面的图片遮罩保留本地键鼠操作。锁屏、UAC 安全桌面和独占全屏需要分别验证。需要覆盖安全桌面并限制本地输入时，可使用 AirHand 自带的虚拟屏防窥。Frame Keeper 0.4.0 提供补帧、识屏和诊断，图片遮罩仍在验证阶段。
+0.5.0-preview.1 已由用户在真实 AirHand 控制端验证选图、桌面可见、打字和断开恢复。后续预览版加入纯黑默认图、普通悬浮窗遮挡和可关闭的本机键鼠防误触。被控端用 Ctrl+Esc 退出，连接中的控制端可看到退出原因提示。0.5.0-preview.4 默认保留系统指针，支持在屏保期间切换指针隐藏。Windows 系统高层界面和独占全屏仍有遮挡限制。
 
 ## 可独立实现的增强
 

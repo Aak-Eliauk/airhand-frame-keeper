@@ -129,7 +129,10 @@ constexpr int formIds[]{IDC_MODE_LABEL,    IDC_MODE_AUTO, IDC_MODE_MANUAL, IDC_M
                         IDC_DISPLAY_LABEL, IDC_DISPLAY,   IDC_FPS_LABEL,   IDC_FPS_15,
                         IDC_FPS_30,        IDC_FPS_60,    IDC_FPS_120,     IDC_PIXEL_SIZE_LABEL,
                         IDC_SIZE_ONE,      IDC_SIZE_FOUR, IDC_SIZE_EIGHT,  IDC_SIZE_SIXTEEN,
-                        IDC_STARTUP,       IDC_UPDATE,    IDC_FEEDBACK,    IDC_IDENTIFY, IDC_DIAGNOSTICS};
+                        IDC_STARTUP_LABEL, IDC_STARTUP, IDC_UPDATE, IDC_FEEDBACK, IDC_IDENTIFY, IDC_DIAGNOSTICS,
+                        IDC_PRIVACY_THUMB, IDC_PRIVACY_LABEL, IDC_PRIVACY_NAME, IDC_PRIVACY_PICK,
+                        IDC_PRIVACY_RESET, IDC_PRIVACY_PREVIEW, IDC_PRIVACY_INPUT_LABEL, IDC_PRIVACY_INPUT,
+                        IDC_PRIVACY_CURSOR_LABEL, IDC_PRIVACY_CURSOR};
 LRESULT CALLBACK textProc(HWND w, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR) {
     if (msg == WM_SETTEXT) {
         // The native text control otherwise paints synchronously inside WM_SETTEXT.
@@ -345,7 +348,8 @@ void Panel::button(HWND w, HDC dc) {
     wchar_t text[280]{};
     GetWindowTextW(w, text, ARRAYSIZE(text));
     const bool nav = id == IDC_OVERVIEW || id == IDC_SETTINGS;
-    const bool toggle = id == IDC_STARTUP || id == IDC_SAVER;
+    const bool switchOnly = id == IDC_STARTUP || id == IDC_PRIVACY_INPUT || id == IDC_PRIVACY_CURSOR;
+    const bool toggle = switchOnly || id == IDC_SAVER;
     const bool enabled = IsWindowEnabled(w) != FALSE;
     const bool checkedNow = SendMessageW(w, BM_GETCHECK, 0, 0) == BST_CHECKED;
     const bool hover = hot == w && enabled, pressed = (SendMessageW(w, BM_GETSTATE, 0, 0) & BST_PUSHED) != 0;
@@ -393,13 +397,14 @@ void Panel::button(HWND w, HDC dc) {
                 tint = t.onSelected;
             }
         } else if (toggle) {
-            const int width = px(32), height = px(18), right = r.right - px(2), top = (r.bottom - height) / 2;
-            RECT track{right - width, top, right, top + height};
+            const RECT track = switchOnly ? r : RECT{r.right - px(34), (r.bottom - px(18)) / 2,
+                                                             r.right - px(2), (r.bottom - px(18)) / 2 + px(18)};
+            const int height = track.bottom - track.top;
             auto bg = checkedNow ? t.selected : t.track;
             roundBox(g, track, height / 2.f, bg, checkedNow ? t.selected : t.edge);
-            const int d = height - 2 * px(3), x = checkedNow ? right - px(3) - d : right - width + px(3);
+            const int d = height - 2 * px(3), x = checkedNow ? track.right - px(3) - d : track.left + px(3);
             SolidBrush knob(color(checkedNow ? t.onSelected : t.muted));
-            g.FillEllipse(&knob, x, top + px(3), d, d);
+            g.FillEllipse(&knob, x, track.top + px(3), d, d);
             alignment = DT_LEFT;
             textBox.right = track.left - px(10);
         } else {
@@ -426,7 +431,7 @@ void Panel::button(HWND w, HDC dc) {
             }
         }
     }
-    label(dc, textBox, text, font, tint, alignment);
+    if (!switchOnly) label(dc, textBox, text, font, tint, alignment);
     if (GetFocus() == w && !(SendMessageW(w, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) {
         RECT f = r;
         InflateRect(&f, -px(4), -px(4));
@@ -541,9 +546,23 @@ void Panel::refreshSettings(const PanelView& v) {
                                   [&](const DisplayChoice& opt) { return opt.name == v.device; });
     caption(dialog, IDC_DISPLAY, selection->label);
     EnableWindow(GetDlgItem(dialog, IDC_IDENTIFY), v.hasDisplay);
-    caption(dialog, IDC_STARTUP, v.installed ? L"登录 Windows 时启动" : L"登录 Windows 时启动（安装版可用）");
+    caption(dialog, IDC_STARTUP_LABEL, v.installed ? L"登录 Windows 时启动" : L"登录 Windows 时启动（安装版可用）");
     EnableWindow(GetDlgItem(dialog, IDC_STARTUP), v.installed);
     checked(dialog, IDC_STARTUP, v.startup);
+    checked(dialog, IDC_PRIVACY_INPUT, v.guardLocalInput);
+    checked(dialog, IDC_PRIVACY_CURSOR, v.hideCursor);
+    EnableWindow(GetDlgItem(dialog, IDC_PRIVACY_INPUT), v.privacyState == PrivacyState::Off);
+    const bool missing = v.customImage && !v.thumbnail;
+    if (thumbnail != v.thumbnail || missingThumbnail != missing) {
+        thumbnail = v.thumbnail;
+        missingThumbnail = missing;
+        InvalidateRect(GetDlgItem(dialog, IDC_PRIVACY_THUMB), nullptr, FALSE);
+    }
+    auto prefix = v.privacyState == PrivacyState::Session ? L"已开启 · " :
+                  v.privacyState == PrivacyState::Preview ? L"试显中 · " : L"";
+    caption(dialog, IDC_PRIVACY_NAME, prefix + v.privacyName);
+    EnableWindow(GetDlgItem(dialog, IDC_PRIVACY_RESET), v.customImage);
+    caption(dialog, IDC_PRIVACY_PREVIEW, v.privacyState == PrivacyState::Off ? L"试显 5 秒" : L"关闭屏保");
     EnableWindow(GetDlgItem(dialog, IDC_UPDATE), !v.updating);
     caption(dialog, IDC_UPDATE, v.updating ? L"正在检查…" : L"检查更新");
     caption(dialog, IDC_FEEDBACK, v.notice);
@@ -611,15 +630,23 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
             change({IDC_FPS, markerRates[id - IDC_FPS_15]});
         } else if (id >= IDC_SIZE_ONE && id <= IDC_SIZE_SIXTEEN) {
             change({IDC_PIXEL_SIZE, markerSizes[id - IDC_SIZE_ONE]});
-        } else if (id == IDC_MEASURE || id == IDC_UPDATE || id == IDC_IDENTIFY || id == IDC_DIAGNOSTICS) {
+        } else if (id == IDC_MEASURE || id == IDC_UPDATE || id == IDC_IDENTIFY || id == IDC_DIAGNOSTICS ||
+                   id == IDC_PRIVACY_PICK || id == IDC_PRIVACY_RESET || id == IDC_PRIVACY_PREVIEW) {
             change({id});
-        } else if (id == IDC_STARTUP || id == IDC_SAVER) {
+        } else if (id == IDC_STARTUP || id == IDC_SAVER || id == IDC_PRIVACY_INPUT || id == IDC_PRIVACY_CURSOR) {
             change({id, IsDlgButtonChecked(dialog, id) == BST_CHECKED, {}, group});
         } else {
             break;
         }
         return TRUE;
     }
+    case WM_DRAWITEM:
+        if (wp == IDC_PRIVACY_THUMB && lp) {
+            const auto& item = *reinterpret_cast<DRAWITEMSTRUCT*>(lp);
+            drawPrivacyImage(item.hDC, item.rcItem, thumbnail.get(), true, missingThumbnail);
+            return TRUE;
+        }
+        break;
     case WM_NOTIFY: {
         auto hdr = reinterpret_cast<NMHDR*>(lp);
         DWORD_PTR buttonData{};
@@ -652,7 +679,7 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         const auto t = theme(dark, highContrast);
         const bool card = id >= IDC_STATE && id <= IDC_RATE;
         const bool strong = id == IDC_STATE || id == IDC_TARGET || id == IDC_RATE;
-        const bool secondary = id == IDC_VERSION || id == IDC_RESULT || id == IDC_FEEDBACK;
+        const bool secondary = id == IDC_VERSION || id == IDC_RESULT || id == IDC_FEEDBACK || id == IDC_PRIVACY_NAME;
         const auto bg = card ? t.card : t.page, fg = card        ? (strong ? t.onCard : t.subCard)
                                                      : secondary ? t.muted
                                                                  : t.ink;
@@ -698,6 +725,8 @@ INT_PTR Panel::handle(UINT msg, WPARAM wp, LPARAM lp) {
         KillTimer(dialog, 1);
         rateTimer = false;
         clearFonts();
+        thumbnail.reset();
+        missingThumbnail = false;
         displayOptions.clear();
         hot = nullptr;
         dialog = nullptr;

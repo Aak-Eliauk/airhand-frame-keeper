@@ -138,7 +138,13 @@ std::optional<Release> transport::latestWith(const std::atomic_bool& cancel, Fet
         if (!response || !response->location.starts_with(prefix)) continue;
         auto tag = response->location.substr(prefix.size());
         auto parsed = parseTag(tag);
-        if (parsed) return Release{tag, *parsed > *parseTag(L"v" + std::wstring(version)), via};
+        if (parsed) {
+            std::wstring current = L"v" + std::wstring(version);
+            auto suffix = current.find(L'-');
+            auto base = parseTag(current.substr(0, suffix));
+            if (!base) return {};
+            return Release{tag, *parsed > *base || (*parsed == *base && suffix != current.npos), via};
+        }
     }
     return {};
 }
