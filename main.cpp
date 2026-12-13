@@ -127,7 +127,7 @@ private:
     UpdateUI updater;
     const std::wstring ini{iniPath()};
     PrivacyScreen privacy{ini, [this](const wchar_t* reason) { privacyEnded(reason); }};
-    std::wstring device, measured, saveNotice;
+    std::wstring device, measured, saveNotice, privacyNotice;
     std::vector<Display> screens;
     std::thread observer;
     winrt::handle cancelProbe;
@@ -146,7 +146,7 @@ private:
         privacy.sessionChanged(current, breaks);
     }
     void privacyEnded(const wchar_t* reason) {
-        saveNotice = std::wstring(L"隐私屏保已关闭 · ") + reason;
+        privacyNotice.clear();
         const bool shown = exitNotice.privacyClosed(hwnd, displays(), reason);
         updateIcon();
         panel.refresh();
@@ -167,16 +167,16 @@ private:
         auto [current, breaks] = latestHost();
         bool started = false;
         if (requested == PrivacyState::Session && (!offeredPeriod || current.desktopPeriod != offeredPeriod)) {
-            saveNotice = L"桌面连接已变化，请重新打开托盘菜单";
+            privacyNotice = L"桌面连接已变化，请确认连接后再开启屏保";
         } else {
-            started = privacy.start(hwnd, requested, displays(), current, breaks, saveNotice);
+            started = privacy.start(hwnd, requested, displays(), current, breaks, privacyNotice);
             if (started) exitNotice.clear();
             syncPrivacySession();
         }
         updateIcon();
         panel.refresh();
         if (!started || (privacy.state() != PrivacyState::Off && privacy.hideCursor() && !privacy.cursorHidden()))
-            notice(saveNotice.c_str(), NIIF_WARNING);
+            notice(privacyNotice.c_str(), NIIF_WARNING);
     }
 
     static LRESULT CALLBACK windowProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
@@ -302,6 +302,7 @@ private:
         v.device = device;
         v.measured = measured;
         v.notice = saveNotice;
+        v.privacyNotice = privacyNotice;
         v.privacyState = privacy.state();
         v.guardLocalInput = privacy.guardLocalInput();
         v.hideCursor = privacy.hideCursor();
@@ -321,29 +322,38 @@ private:
         mode = next;
         apply();
     }
+    void togglePause() {
+        if (pausedPeriod) setMode(mode);
+        else setMode(mode == Mode::Paused ? beforePause : Mode::Paused);
+    }
     void panelChoice(const PanelChoice& c) {
         if (exiting) return;
         switch (c.control) {
         case IDC_MODE: setMode(static_cast<Mode>(c.value)); return;
+        case IDC_PAUSE: togglePause(); return;
+        case IDC_PRIVACY_ACTION:
+            if (c.value && privacy.state() == PrivacyState::Off) startPrivacy(PrivacyState::Session, c.group);
+            else if (!c.value) closePrivacy(L"通过主窗口手动关闭");
+            return;
         case IDC_PIXEL_SIZE: size = c.value; save(L"size", std::to_wstring(size)); break;
         case IDC_FPS: fps = c.value; save(L"fps", std::to_wstring(fps)); break;
         case IDC_DISPLAY: device = c.device; save(L"display", device); break;
         case IDC_MEASURE: measure(); panel.refresh(); return;
         case IDC_UPDATE: updater.check(hwnd); panel.refresh(); return;
         case IDC_PRIVACY_INPUT:
-            privacy.setGuardLocalInput(c.value != 0, saveNotice);
+            privacy.setGuardLocalInput(c.value != 0, privacyNotice);
             panel.refresh();
             return;
         case IDC_PRIVACY_CURSOR:
-            privacy.setHideCursor(c.value != 0, saveNotice);
+            privacy.setHideCursor(c.value != 0, privacyNotice);
             panel.refresh();
             return;
         case IDC_PRIVACY_PICK:
-            privacy.pick(panel.window(), saveNotice);
+            privacy.pick(panel.window(), privacyNotice);
             panel.refresh();
             return;
         case IDC_PRIVACY_RESET:
-            privacy.selectImage(L"", saveNotice);
+            privacy.selectImage(L"", privacyNotice);
             panel.refresh();
             return;
         case IDC_PRIVACY_PREVIEW:
@@ -457,14 +467,14 @@ private:
         } else if (msg == measuredMsg) { finishMeasure(); panel.refresh(); }
         else if (msg == WM_DISPLAYCHANGE) {
             apply();
-            privacy.displaysChanged(screens, saveNotice);
+            privacy.displaysChanged(screens, privacyNotice);
         }
         else if (msg == PrivacyGuard::shortcutMessage) privacy.localShortcut(static_cast<UINT>(wp), static_cast<DWORD>(lp));
         else if (msg == WM_HOTKEY && wp == PrivacyScreen::escapeId)
             closePrivacy(lp ? L"使用了快捷键 Ctrl+Alt+F11" : L"收到手动关闭请求");
         else if (msg == PrivacyScreen::presentationMsg ||
                  (msg == WM_TIMER && (wp == PrivacyScreen::presentationTimer || wp == PrivacyScreen::settleTimer))) {
-            privacy.checkPresentation(saveNotice);
+            privacy.checkPresentation(privacyNotice);
         }
         else if (msg == WM_TIMER && wp == PrivacyScreen::previewTimer) {
             privacy.expirePreview();
