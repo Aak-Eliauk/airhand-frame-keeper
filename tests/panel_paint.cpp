@@ -281,6 +281,13 @@ void testPanel() {
     };
 
     flush(w);
+    require(IsWindowVisible(GetDlgItem(w, IDC_PAUSE)) && IsWindowVisible(GetDlgItem(w, IDC_QUICK_PRIVACY)) &&
+            !IsWindowVisible(GetDlgItem(w, IDC_PRIVACY_THUMB)), "overview action visibility");
+    click(IDC_PAUSE);
+    require(action == IDC_PAUSE, "pause action missing");
+    click(IDC_QUICK_PRIVACY);
+    require(action == IDC_PRIVACY_ACTION, "overview privacy action missing");
+    flush(w); // Complete the button focus repaints before counting timer-driven paints.
     counts.ratePaints = counts.otherPaints = 0;
     for (int i = 0; i < 8; ++i) {
         ++rate;
@@ -319,6 +326,11 @@ void testPanel() {
     SendMessageW(switchWindow, WM_KEYDOWN, VK_SPACE, 0);
     SendMessageW(switchWindow, WM_KEYUP, VK_SPACE, 0);
     require(startupClicks == 2 && !view.startup, "keyboard activation of startup switch failed");
+    require(!IsWindowVisible(GetDlgItem(w, IDC_PRIVACY_PICK)), "privacy controls leaked into frame settings");
+    click(IDC_PRIVACY_PAGE);
+    require(IsWindowVisible(GetDlgItem(w, IDC_PRIVACY_ACTION)) && !IsWindowVisible(GetDlgItem(w, IDC_STARTUP)) &&
+            !IsWindowVisible(GetDlgItem(w, IDC_RATE)), "privacy page controls");
+    require(GetWindowTextLengthW(GetDlgItem(w, IDC_FEEDBACK)) == 0, "frame feedback leaked into privacy controls");
     view.privacyState = PrivacyState::Session;
     panel.refresh();
     const auto cursor = bounds(IDC_PRIVACY_CURSOR), cursorLabel = bounds(IDC_PRIVACY_CURSOR_LABEL);
@@ -339,6 +351,7 @@ void testPanel() {
     require(action == IDC_PRIVACY_PICK, "image picker action");
     click(IDC_PRIVACY_PREVIEW);
     require(action == IDC_PRIVACY_PREVIEW, "privacy preview action");
+    click(IDC_SETTINGS);
     require(IsWindowVisible(GetDlgItem(w, IDC_IDENTIFY)) && IsWindowVisible(GetDlgItem(w, IDC_DIAGNOSTICS)),
             "settings tools missing");
     click(IDC_IDENTIFY);

@@ -17,7 +17,7 @@ struct PanelView {
     bool active{}, hasDisplay{}, renderError{}, measuring{}, updating{}, installed{}, startup{}, sessionPaused{};
     HostView host;
     Traffic policy{};
-    std::wstring status, device, measured, notice;
+    std::wstring status, device, measured, notice, privacyNotice;
     PrivacyState privacyState{PrivacyState::Off};
     bool customImage{}, guardLocalInput{true}, hideCursor{};
     std::wstring privacyName;
@@ -43,26 +43,31 @@ public:
     void refresh();
     HWND window() const { return dialog; }
 private:
+    enum class Page { Overview, Settings, Privacy };
     Read read;
     Change change;
     const std::atomic<int>& rate;
     HWND dialog{}, hot{};
     std::shared_ptr<const PrivacyImage> thumbnail;
     bool missingThumbnail{};
-    bool settings{}, active{}, availableSaver{}, highContrast{}, dark{}, rateTimer{};
+    Page page{Page::Overview};
+    bool active{}, availableSaver{}, highContrast{}, dark{}, rateTimer{}, paused{}, shieldOn{};
+    uint64_t desktopPeriod{};
     COLORREF statusDot{};
     uint64_t group{};
     std::vector<DisplayChoice> displayOptions;
     std::wstring selectedDisplay;
-    HFONT headingFont{}, mediumFont{}, metricFont{}, smallFont{};
+    HFONT headingFont{}, mediumFont{}, metricFont{}, smallFont{}, brandFont{}, statusFont{};
     ULONG_PTR graphicsToken{};
     static INT_PTR CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
     static LRESULT CALLBACK buttonProc(HWND, UINT, WPARAM, LPARAM, UINT_PTR, DWORD_PTR);
     INT_PTR handle(UINT, WPARAM, LPARAM);
-    void selectPage(bool);
+    void selectPage(Page);
     void chooseDisplay();
     void refreshRate();
     void refreshSettings(const PanelView&);
+    void refreshPrivacy(const PanelView&);
+    void paintMetric(const DRAWITEMSTRUCT&);
     void timer();
     void fonts();
     void clearFonts();
